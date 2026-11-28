@@ -286,6 +286,276 @@ fn HexagonalNotebookSketch() -> Element {
     }
 }
 
+/// Handcrafted ruled-notebook SVG sketch comparing the two hexagonal Rust layouts:
+/// Single-Crate Layout (src/) vs. Cargo Workspace Layout (crates/).
+#[component]
+fn WorkspaceLayoutNotebookSketch() -> Element {
+    rsx! {
+        div { class: "nb-sheet",
+            div { class: "nb-sheet-head",
+                span { class: "nb-stamp", "Single-Crate vs. Workspace Layout" }
+            }
+            svg {
+                class: "nb-sketch-svg",
+                view_box: "0 0 640 318",
+                fill: "none",
+                role: "img",
+                "aria-label": "Notebook sketch comparing the two hexagonal Rust project structures: a Single-Crate layout with modules inside src/ versus a Cargo Workspace layout with separate crates under crates/ for domain, infra, api, and shared",
+
+                // Left Card: Single-Crate Layout
+                rect {
+                    x: "10",
+                    y: "18",
+                    width: "286",
+                    height: "260",
+                    rx: "16",
+                    fill: "rgba(242, 232, 205, 0.36)",
+                    stroke: "#b99c55",
+                    stroke_width: "1.4",
+                    stroke_dasharray: "6 4",
+                }
+                rect {
+                    x: "24",
+                    y: "8",
+                    width: "148",
+                    height: "20",
+                    rx: "10",
+                    fill: "#f2e8cd",
+                    stroke: "rgba(185, 156, 85, 0.4)",
+                }
+                text {
+                    x: "98",
+                    y: "21.5",
+                    text_anchor: "middle",
+                    fill: "#7c6222",
+                    font_family: "var(--font-mono)",
+                    font_size: "8.6",
+                    font_weight: "700",
+                    "1. SINGLE-CRATE LAYOUT"
+                }
+
+                text {
+                    x: "26",
+                    y: "46",
+                    fill: "#32323d",
+                    font_family: "var(--font-display)",
+                    font_size: "11.5",
+                    font_weight: "700",
+                    "Small-to-medium projects"
+                }
+                text {
+                    x: "26",
+                    y: "61",
+                    fill: "#5e5d6b",
+                    font_family: "var(--font-sans)",
+                    font_size: "9.5",
+                    "One Cargo.toml · modules inside src/"
+                }
+
+                // Left tree container
+                rect {
+                    x: "24",
+                    y: "72",
+                    width: "258",
+                    height: "154",
+                    rx: "12",
+                    fill: "#faf8f3",
+                    stroke: "rgba(50, 50, 61, 0.14)",
+                    stroke_width: "1.2",
+                }
+                text { x: "38", y: "92", fill: "#32323d", font_family: "var(--font-mono)", font_size: "9.3", font_weight: "700", "my-app/" }
+                text { x: "38", y: "108", fill: "#5e5d6b", font_family: "var(--font-mono)", font_size: "8.8", "├── Cargo.toml" }
+                text { x: "38", y: "124", fill: "#32323d", font_family: "var(--font-mono)", font_size: "8.8", font_weight: "700", "└── src/" }
+                text { x: "54", y: "140", fill: "#5e5d6b", font_family: "var(--font-mono)", font_size: "8.7", "├── main.rs · lib.rs" }
+                text { x: "54", y: "157", fill: "#2c6350", font_family: "var(--font-mono)", font_size: "8.7", font_weight: "700", "├── domain/" }
+                text { x: "142", y: "157", fill: "#848292", font_family: "var(--font-mono)", font_size: "8", "models, ports" }
+                text { x: "54", y: "174", fill: "#5b5276", font_family: "var(--font-mono)", font_size: "8.7", font_weight: "700", "├── infra/" }
+                text { x: "142", y: "174", fill: "#848292", font_family: "var(--font-mono)", font_size: "8", "db, redis, http" }
+                text { x: "54", y: "191", fill: "#a95138", font_family: "var(--font-mono)", font_size: "8.7", font_weight: "700", "└── api/" }
+                text { x: "142", y: "191", fill: "#848292", font_family: "var(--font-mono)", font_size: "8", "routes, dtos" }
+                line {
+                    x1: "38",
+                    y1: "204",
+                    x2: "268",
+                    y2: "204",
+                    stroke: "rgba(50, 50, 61, 0.09)",
+                    stroke_dasharray: "3 3",
+                }
+                text {
+                    x: "153",
+                    y: "218",
+                    text_anchor: "middle",
+                    fill: "#7c6222",
+                    font_family: "var(--font-mono)",
+                    font_size: "8.1",
+                    "1 compilation unit → rebuilds whole crate"
+                }
+
+                // Left footer pill
+                rect { x: "24", y: "236", width: "258", height: "28", rx: "9", fill: "#f2e8cd" }
+                text {
+                    x: "153",
+                    y: "253.5",
+                    text_anchor: "middle",
+                    fill: "#7c6222",
+                    font_family: "var(--font-mono)",
+                    font_size: "8.2",
+                    font_weight: "700",
+                    "Boundaries by convention & code review"
+                }
+
+                // Middle VS badge
+                circle {
+                    cx: "314",
+                    cy: "148",
+                    r: "14",
+                    fill: "#faf8f3",
+                    stroke: "#3f7c66",
+                    stroke_width: "1.4",
+                }
+                text {
+                    x: "314",
+                    y: "151.5",
+                    text_anchor: "middle",
+                    fill: "#2c6350",
+                    font_family: "var(--font-mono)",
+                    font_size: "8.5",
+                    font_weight: "700",
+                    "VS"
+                }
+
+                // Right Card: Cargo Workspace Layout (Our Choice)
+                rect {
+                    x: "332",
+                    y: "18",
+                    width: "296",
+                    height: "260",
+                    rx: "16",
+                    fill: "rgba(225, 237, 231, 0.46)",
+                    stroke: "#3f7c66",
+                    stroke_width: "1.7",
+                }
+                rect {
+                    x: "346",
+                    y: "8",
+                    width: "156",
+                    height: "20",
+                    rx: "10",
+                    fill: "#e1ede7",
+                    stroke: "rgba(63, 124, 102, 0.35)",
+                }
+                text {
+                    x: "424",
+                    y: "21.5",
+                    text_anchor: "middle",
+                    fill: "#2c6350",
+                    font_family: "var(--font-mono)",
+                    font_size: "8.6",
+                    font_weight: "700",
+                    "2. WORKSPACE LAYOUT"
+                }
+
+                rect { x: "522", y: "8", width: "92", height: "20", rx: "10", fill: "#3f7c66" }
+                text {
+                    x: "568",
+                    y: "21.5",
+                    text_anchor: "middle",
+                    fill: "#faf8f3",
+                    font_family: "var(--font-mono)",
+                    font_size: "8.1",
+                    font_weight: "700",
+                    "OUR CHOICE ✓"
+                }
+
+                text {
+                    x: "348",
+                    y: "46",
+                    fill: "#2c6350",
+                    font_family: "var(--font-display)",
+                    font_size: "11.5",
+                    font_weight: "700",
+                    "Large-scale multi-crate workspace"
+                }
+                text {
+                    x: "348",
+                    y: "61",
+                    fill: "#5e5d6b",
+                    font_family: "var(--font-sans)",
+                    font_size: "9.5",
+                    "Separate crates under crates/ · shared deps"
+                }
+
+                // Right tree container
+                rect {
+                    x: "346",
+                    y: "72",
+                    width: "268",
+                    height: "154",
+                    rx: "12",
+                    fill: "#faf8f3",
+                    stroke: "#3f7c66",
+                    stroke_width: "1.3",
+                }
+                text { x: "360", y: "92", fill: "#32323d", font_family: "var(--font-mono)", font_size: "9.3", font_weight: "700", "my-app/" }
+                text { x: "360", y: "108", fill: "#5e5d6b", font_family: "var(--font-mono)", font_size: "8.8", "├── Cargo.toml" }
+                text { x: "466", y: "108", fill: "#3f7c66", font_family: "var(--font-mono)", font_size: "8.1", "[workspace]" }
+                text { x: "360", y: "124", fill: "#32323d", font_family: "var(--font-mono)", font_size: "8.8", font_weight: "700", "└── crates/" }
+                text { x: "376", y: "141", fill: "#2c6350", font_family: "var(--font-mono)", font_size: "8.7", font_weight: "700", "├── domain/" }
+                text { x: "466", y: "141", fill: "#5e5d6b", font_family: "var(--font-mono)", font_size: "8", "zero axum/db deps" }
+                text { x: "376", y: "158", fill: "#5b5276", font_family: "var(--font-mono)", font_size: "8.7", font_weight: "700", "├── infra/" }
+                text { x: "466", y: "158", fill: "#5e5d6b", font_family: "var(--font-mono)", font_size: "8", "deps: domain, SDKs" }
+                text { x: "376", y: "175", fill: "#a95138", font_family: "var(--font-mono)", font_size: "8.7", font_weight: "700", "├── api/" }
+                text { x: "466", y: "175", fill: "#5e5d6b", font_family: "var(--font-mono)", font_size: "8", "deps: domain, axum" }
+                text { x: "376", y: "192", fill: "#7c6222", font_family: "var(--font-mono)", font_size: "8.7", font_weight: "700", "└── shared/" }
+                text { x: "466", y: "192", fill: "#5e5d6b", font_family: "var(--font-mono)", font_size: "8", "config, telemetry" }
+                line {
+                    x1: "360",
+                    y1: "204",
+                    x2: "600",
+                    y2: "204",
+                    stroke: "rgba(63, 124, 102, 0.22)",
+                    stroke_dasharray: "3 3",
+                }
+                text {
+                    x: "480",
+                    y: "218",
+                    text_anchor: "middle",
+                    fill: "#2c6350",
+                    font_family: "var(--font-mono)",
+                    font_size: "8.1",
+                    font_weight: "700",
+                    "Cached per crate → faster LLVM rebuilds"
+                }
+
+                // Right footer pill
+                rect { x: "346", y: "236", width: "268", height: "28", rx: "9", fill: "#e1ede7" }
+                text {
+                    x: "480",
+                    y: "253.5",
+                    text_anchor: "middle",
+                    fill: "#2c6350",
+                    font_family: "var(--font-mono)",
+                    font_size: "8.2",
+                    font_weight: "700",
+                    "Cargo enforces api → domain ← infra"
+                }
+
+                // Bottom caption
+                text {
+                    x: "320",
+                    y: "304",
+                    text_anchor: "middle",
+                    fill: "#5e5d6b",
+                    font_family: "var(--font-serif)",
+                    font_style: "italic",
+                    font_size: "11.2",
+                    "Adapted from Bulletproof Rust Web · Start single-crate for small apps; split into workspace crates at scale"
+                }
+            }
+        }
+    }
+}
+
 /// Handcrafted ruled-notebook SVG sketch of GPU reranker async write-back caching.
 #[component]
 fn AsyncCacheNotebookSketch() -> Element {
@@ -1378,6 +1648,11 @@ fn ArticleReader(slug: &'static str, on_back: EventHandler<()>) -> Element {
                             ArticleBlock::HexagonalSketch => rsx! {
                                 div { key: "s-{idx}", class: "article-nb-wrap",
                                     HexagonalNotebookSketch {}
+                                }
+                            },
+                            ArticleBlock::WorkspaceLayoutSketch => rsx! {
+                                div { key: "ws-{idx}", class: "article-nb-wrap",
+                                    WorkspaceLayoutNotebookSketch {}
                                 }
                             },
                             ArticleBlock::AsyncCacheSketch => rsx! {

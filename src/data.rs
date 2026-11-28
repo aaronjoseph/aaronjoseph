@@ -107,6 +107,7 @@ pub enum ArticleBlock {
     Paragraph(&'static str),
     ArchitectureFlow(&'static str),
     HexagonalSketch,
+    WorkspaceLayoutSketch,
     AsyncCacheSketch,
     OnnxPoolSketch,
     Bullets(&'static [(&'static str, &'static str)]),
@@ -948,6 +949,39 @@ pub const BLOG_POSTS: &[BlogPost] = &[BlogPost {
                 "Keeps microservice-clear visibility: distinct OpenTelemetry span prefixes per logical stage (query parsing, recall, reranking, and downstream I/O) preserve readable trace waterfalls inside one process.",
             ),
         ]),
+        ArticleBlock::Paragraph(
+            "When laying out a hexagonal Rust web service on disk, there are two main structural approaches documented in Bulletproof Rust Web: a single-crate layout (modules under src/) for small-to-medium apps, and a Cargo workspace layout (separate crates under crates/) for larger codebases. We went with the workspace (multi-crate) layout:",
+        ),
+        ArticleBlock::WorkspaceLayoutSketch,
+        ArticleBlock::FieldNotes {
+            stamp: "Hexagonal Layout & Compile-Time Notes",
+            comparisons: &[
+                NotebookComparison {
+                    label: "Single-Crate Layout",
+                    before: "All layers under one src/ crate",
+                    after: "Simple setup, whole-crate rebuilds",
+                    delta: "Best for small apps",
+                    tone: MetricTone::Default,
+                },
+                NotebookComparison {
+                    label: "Workspace Layout (crates/)",
+                    before: "Convention-only boundaries",
+                    after: "Per-layer crates + Cargo graph",
+                    delta: "Faster incremental builds",
+                    tone: MetricTone::Signal,
+                },
+            ],
+            callouts: &[NotebookCallout {
+                style: CalloutStyle::GreenCheck,
+                title: "Why We Chose the Cargo Workspace Layout for a Large Service",
+                body: "Rust compiles significantly slower than many languages because turning source code into a native binary runs through deep frontend checks and multi-tier LLVM optimization passes (four optimization levels, O0–O3, plus LTO) that lighter runtimes don't perform. In a large single-crate project, small edits trigger expensive recompilation across the entire crate. Splitting api, domain, infra, and shared into a Cargo workspace lets Cargo enforce architectural boundaries at compile time and cache unchanged crates — recompiling only the crate you touched and its dependents.",
+                link: Some((
+                    "Reference: Bulletproof Rust Web — Project Structure ↗",
+                    "https://gruberb.github.io/bulletproof-rust-web/project-structure.html",
+                )),
+            }],
+            sticky_notes: &[],
+        },
         ArticleBlock::Heading("3. Isolating Workloads with Bulkheads & Async-Safe Inference"),
         ArticleBlock::Paragraph(
             "Rewriting in Rust does not automatically eliminate tail latency if unrelated I/O and CPU workloads contend for the same resources. Two practical concurrency patterns mattered more than almost any micro-optimization:",
