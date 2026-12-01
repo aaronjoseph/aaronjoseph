@@ -1429,11 +1429,176 @@ fn OnnxPoolNotebookSketch() -> Element {
     }
 }
 
-/// Interactive Article Reader with a moving sticky Left Reading Rail:
-/// highlights the active subsection, marks completed ones with sage checks,
-/// shows remaining sections left to read, and animates a continuous progress spine.
+/// Inline prose segments parsed from lightweight markdown (`code` and `[label](url)`).
+enum InlineSeg<'a> {
+    Text(&'a str),
+    Code(&'a str),
+    Link(&'a str, &'a str),
+}
+
+fn parse_inline(mut input: &str) -> Vec<InlineSeg<'_>> {
+    let mut out = Vec::new();
+    while !input.is_empty() {
+        let next_tick = input.find('`');
+        let next_brack = input.find('[');
+
+        let next_pos = match (next_tick, next_brack) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (Some(a), None) | (None, Some(a)) => Some(a),
+            (None, None) => None,
+        };
+
+        let Some(pos) = next_pos else {
+            out.push(InlineSeg::Text(input));
+            break;
+        };
+
+        if pos > 0 {
+            out.push(InlineSeg::Text(&input[..pos]));
+            input = &input[pos..];
+        }
+
+        if input.starts_with('`') {
+            if let Some(end) = input[1..].find('`') {
+                out.push(InlineSeg::Code(&input[1..1 + end]));
+                input = &input[2 + end..];
+                continue;
+            }
+            out.push(InlineSeg::Text("`"));
+            input = &input[1..];
+        } else if input.starts_with('[') {
+            if let Some(close_brack) = input[1..].find("](") {
+                let label = &input[1..1 + close_brack];
+                let after_open_paren = &input[3 + close_brack..];
+                if let Some(close_paren) = after_open_paren.find(')') {
+                    let url = &after_open_paren[..close_paren];
+                    if url.starts_with("https://") || url.starts_with("http://") {
+                        out.push(InlineSeg::Link(label, url));
+                        input = &after_open_paren[close_paren + 1..];
+                        continue;
+                    }
+                }
+            }
+            out.push(InlineSeg::Text("["));
+            input = &input[1..];
+        }
+    }
+    out
+}
+
 #[component]
-fn ArticleReader(slug: &'static str, on_back: EventHandler<()>) -> Element {
+fn InlineProse(text: &'static str) -> Element {
+    let segments = parse_inline(text);
+    rsx! {
+        for (i, seg) in segments.into_iter().enumerate() {
+            match seg {
+                InlineSeg::Text(t) => rsx! { "{t}" },
+                InlineSeg::Code(c) => rsx! {
+                    code { key: "ic-{i}", class: "inline-code", "{c}" }
+                },
+                InlineSeg::Link(label, url) => rsx! {
+                    a {
+                        key: "il-{i}",
+                        class: "article-ref-link",
+                        href: "{url}",
+                        target: "_blank",
+                        rel: "noopener noreferrer",
+                        "{label}"
+                    }
+                },
+            }
+        }
+    }
+}
+
+fn js_escape_string(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 8);
+    for ch in s.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '\'' => out.push_str("\\'"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+/// Tactile shellsession / Rust / TOML code window with one-click copy.
+#[component]
+fn CodeWindow(lang: &'static str, code: &'static str) -> Element {
+    let mut copied = use_signal(|| false);
+
+    rsx! {
+        div { class: "code-win",
+            div { class: "code-win-head",
+                span { class: "code-win-lang", "{lang}" }
+                button {
+                    class: if copied() { "code-win-copy is-copied" } else { "code-win-copy" },
+                    r#type: "button",
+                    title: "Copy snippet",
+                    aria_label: "Copy code snippet",
+                    onclick: move |_| {
+                        let escaped = js_escape_string(code);
+                        let js = format!(
+                            "navigator.clipboard && navigator.clipboard.writeText('{escaped}').catch(() => {{}});"
+                        );
+                        document::eval(&js);
+                        copied.set(true);
+                        spawn(async move {
+                            let mut t = document::eval("setTimeout(() => dioxus.send(true), 1600);");
+                            let _ = t.recv::<bool>().await;
+                            copied.set(false);
+                        });
+                    },
+                    if copied() {
+                        svg {
+                            width: "14",
+                            height: "14",
+                            view_box: "0 0 24 24",
+                            fill: "none",
+                            stroke: "currentColor",
+                            stroke_width: "2.4",
+                            stroke_linecap: "round",
+                            stroke_linejoin: "round",
+                            "aria-hidden": "true",
+                            path { d: "M20 6 L9 17 L4 12" }
+                        }
+                    } else {
+                        svg {
+                            width: "14",
+                            height: "14",
+                            view_box: "0 0 24 24",
+                            fill: "none",
+                            stroke: "currentColor",
+                            stroke_width: "2",
+                            stroke_linecap: "round",
+                            stroke_linejoin: "round",
+                            "aria-hidden": "true",
+                            rect { x: "9", y: "9", width: "11", height: "11", rx: "2" }
+                            path { d: "M5 15 H4 a2 2 0 0 1 -2 -2 V4 a2 2 0 0 1 2 -2 h9 a2 2 0 0 1 2 2 v1" }
+                        }
+                    }
+                }
+            }
+            pre { class: "code-win-pre",
+                code { "{code}" }
+            }
+        }
+    }
+}
+
+/// Interactive 3-column Article Reader:
+/// - Left rail: Recent Posts switcher + back to all posts
+/// - Center lane: Expanded open editorial prose + code windows + notebooks
+/// - Right rail: Moving sticky Reading Guide with live scroll progress & remaining count
+#[component]
+fn ArticleReader(
+    slug: &'static str,
+    on_back: EventHandler<()>,
+    on_select_post: EventHandler<&'static str>,
+) -> Element {
     let Some(post) = BLOG_POSTS.iter().find(|p| p.slug == slug) else {
         return rsx! {};
     };
@@ -1536,79 +1701,55 @@ fn ArticleReader(slug: &'static str, on_back: EventHandler<()>) -> Element {
     };
 
     rsx! {
-        div { class: "blog-top-bar",
-            button {
-                class: "text-btn",
-                r#type: "button",
-                onclick: move |_| {
-                    document::eval(
-                        "if (window.__ajmArticleScrollHandler) { window.removeEventListener('scroll', window.__ajmArticleScrollHandler); } window.scrollTo({ top: 0, behavior: 'instant' });",
-                    );
-                    on_back.call(());
-                },
-                "← All posts"
-            }
-            span { class: "blog-meta-mono", "{post.date} · {post.read_time}" }
-        }
-
         div { class: "article-layout",
-            // Sticky moving Left Reading Rail
-            aside { class: "article-toc", aria_label: "Article sections",
-                div { class: "toc-head",
-                    span { class: "toc-kicker", "Reading Guide" }
-                    span { class: "toc-pct", "{pct}%" }
+            // Column 1 (Left): Recent Posts rail + back link
+            aside { class: "article-posts-rail", aria_label: "Recent blog posts",
+                button {
+                    class: "rail-back-btn",
+                    r#type: "button",
+                    onclick: move |_| {
+                        document::eval(
+                            "if (window.__ajmArticleScrollHandler) { window.removeEventListener('scroll', window.__ajmArticleScrollHandler); } window.scrollTo({ top: 0, behavior: 'instant' });",
+                        );
+                        on_back.call(());
+                    },
+                    "← All posts"
                 }
 
-                div { class: "toc-bar-track", aria_hidden: "true",
-                    div { class: "toc-bar-fill", style: "width: {pct}%;" }
-                }
+                div { class: "rail-section-kicker", "Recent Posts" }
 
-                nav { class: "toc-list",
-                    div { class: "toc-spine", aria_hidden: "true",
-                        div { class: "toc-spine-fill", style: "height: {pct}%;" }
-                    }
-                    for (sec_idx, title) in sections {
+                nav { class: "rail-posts-list",
+                    for item in BLOG_POSTS {
                         {
-                            let state_cls = if sec_idx < cur {
-                                "toc-item is-done"
-                            } else if sec_idx == cur {
-                                "toc-item is-active"
-                            } else {
-                                "toc-item is-upcoming"
-                            };
-                            let target_id = format!("art-sec-{sec_idx}");
+                            let item_slug = item.slug;
+                            let is_current = item_slug == post.slug;
                             rsx! {
                                 button {
-                                    key: "toc-{sec_idx}",
-                                    class: "{state_cls}",
+                                    key: "rail-{item_slug}",
+                                    class: if is_current { "rail-post-item is-active" } else { "rail-post-item" },
                                     r#type: "button",
-                                    aria_current: if sec_idx == cur { "location" } else { "false" },
+                                    aria_current: if is_current { "page" } else { "false" },
                                     onclick: move |_| {
-                                        active_sec.set(sec_idx);
-                                        let js = format!(
-                                            "const el = document.getElementById('{target_id}'); if (el) el.scrollIntoView({{ behavior: 'smooth', block: 'start' }});"
-                                        );
-                                        document::eval(&js);
+                                        if !is_current {
+                                            on_select_post.call(item_slug);
+                                        }
                                     },
-                                    span { class: "toc-node", aria_hidden: "true",
-                                        if sec_idx < cur { "✓" } else { "" }
-                                    }
-                                    span { class: "toc-label", "{title}" }
+                                    span { class: "rail-post-date", "{item.date}" }
+                                    span { class: "rail-post-title", "{item.title}" }
                                 }
                             }
                         }
                     }
                 }
-
-                div {
-                    class: if pct >= 96 { "toc-foot is-complete" } else { "toc-foot" },
-                    "{status_text}"
-                }
             }
 
+            // Column 2 (Center): Expanded, open borderless editorial article lane
             article { id: "article-shell", class: "article-shell",
                 header { id: "art-sec-0", class: "article-head", "data-art-sec": "0",
-                    div { class: "article-topic", "{post.topic}" }
+                    div { class: "article-meta-row",
+                        span { class: "article-topic", "{post.topic}" }
+                        span { class: "blog-meta-mono", "{post.date} · {post.read_time}" }
+                    }
                     h1 { class: "article-title",
                         RichTitle { title: post.title }
                     }
@@ -1632,12 +1773,17 @@ fn ArticleReader(slug: &'static str, on_back: EventHandler<()>) -> Element {
                                         id: "{el_id}",
                                         class: "article-h2",
                                         "data-art-sec": "{hid}",
-                                        "{h}"
+                                        InlineProse { text: *h }
                                     }
                                 }
                             }
                             ArticleBlock::Paragraph(p) => rsx! {
-                                p { key: "p-{idx}", "{p}" }
+                                p { key: "p-{idx}",
+                                    InlineProse { text: *p }
+                                }
+                            },
+                            ArticleBlock::Code { lang, code } => rsx! {
+                                CodeWindow { key: "cw-{idx}", lang: *lang, code: *code }
                             },
                             ArticleBlock::ArchitectureFlow(flow) => rsx! {
                                 div { key: "f-{idx}", class: "article-flow-wrap",
@@ -1706,6 +1852,62 @@ fn ArticleReader(slug: &'static str, on_back: EventHandler<()>) -> Element {
                     }
                 }
             }
+
+            // Column 3 (Right): Moving sticky Reading Guide
+            aside { class: "article-toc", aria_label: "Article sections",
+                div { class: "toc-head",
+                    span { class: "toc-kicker", "Reading Guide" }
+                    span { class: "toc-pct", "{pct}%" }
+                }
+
+                div { class: "toc-bar-track", aria_hidden: "true",
+                    div { class: "toc-bar-fill", style: "width: {pct}%;" }
+                }
+
+                nav { class: "toc-list",
+                    div { class: "toc-spine", aria_hidden: "true",
+                        div { class: "toc-spine-fill", style: "height: {pct}%;" }
+                    }
+                    for (sec_idx, title) in sections {
+                        {
+                            let state_cls = if sec_idx < cur {
+                                "toc-item is-done"
+                            } else if sec_idx == cur {
+                                "toc-item is-active"
+                            } else {
+                                "toc-item is-upcoming"
+                            };
+                            let target_id = format!("art-sec-{sec_idx}");
+                            rsx! {
+                                button {
+                                    key: "toc-{sec_idx}",
+                                    class: "{state_cls}",
+                                    r#type: "button",
+                                    aria_current: if sec_idx == cur { "location" } else { "false" },
+                                    onclick: move |_| {
+                                        active_sec.set(sec_idx);
+                                        let js = format!(
+                                            "const el = document.getElementById('{target_id}'); if (el) el.scrollIntoView({{ behavior: 'smooth', block: 'start' }});"
+                                        );
+                                        document::eval(&js);
+                                    },
+                                    span { class: "toc-node", aria_hidden: "true",
+                                        if sec_idx < cur { "✓" } else { "" }
+                                    }
+                                    span { class: "toc-label",
+                                        InlineProse { text: title }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                div {
+                    class: if pct >= 96 { "toc-foot is-complete" } else { "toc-foot" },
+                    "{status_text}"
+                }
+            }
         }
     }
 }
@@ -1713,7 +1915,7 @@ fn ArticleReader(slug: &'static str, on_back: EventHandler<()>) -> Element {
 /// Dedicated standalone Blog / Writing page with:
 /// 1) Chronological Timeline (timestamp on the left, newest first)
 /// 2) By-Topic Indented Tree Index (grouped by subject with vertical guides & year)
-/// 3) Rich serif Article Reader with moving Left Reading Rail & Architecture Field Notes
+/// 3) 3-column Article Reader with Left Recent Posts, Center Open Editorial Prose, Right Reading Guide
 #[component]
 pub fn BlogView(on_back: EventHandler<()>) -> Element {
     let mut layout_mode = use_signal(|| BlogLayoutMode::Timeline);
@@ -1741,6 +1943,10 @@ pub fn BlogView(on_back: EventHandler<()>) -> Element {
                         key: "{slug}",
                         slug,
                         on_back: move |_| active_slug.set(None),
+                        on_select_post: move |new_slug| {
+                            active_slug.set(Some(new_slug));
+                            document::eval("window.scrollTo({ top: 0, behavior: 'instant' });");
+                        },
                     }
                 } else {
                     // Blog Index Header

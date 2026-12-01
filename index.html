@@ -9,12 +9,28 @@
   <meta property="og:title" content="Aaron Joseph Mathew — Senior AI & Search Systems Engineer" />
   <meta property="og:description" content="Production search, ranking, LLM evaluation, and Rust/Python ML systems built for high throughput and low latency." />
   <meta property="og:type" content="website" />
-  <meta name="theme-color" content="#f2eee6" />
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64' fill='none'%3E%3Crect width='64' height='64' rx='18' fill='%23e8cdc2'/%3E%3Ctext x='50%25' y='55%25' dominant-baseline='middle' text-anchor='middle' fill='%2332323d' font-family='system-ui,sans-serif' font-weight='800' font-size='20' letter-spacing='-0.5'%3EAJM%3C/text%3E%3Ccircle cx='50' cy='14' r='4.2' fill='%23d97c60'/%3E%3C/svg%3E" />
+  <meta name="theme-color" content="#fae8d4" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64' fill='none'%3E%3Crect width='64' height='64' rx='18' fill='%23ecc8b6'/%3E%3Ctext x='50%25' y='55%25' dominant-baseline='middle' text-anchor='middle' fill='%232c241d' font-family='system-ui,sans-serif' font-weight='800' font-size='20' letter-spacing='-0.5'%3EAJM%3C/text%3E%3Ccircle cx='50' cy='14' r='4.2' fill='%23d96b27'/%3E%3C/svg%3E" />
+
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('ajm-theme');
+        var theme = (saved === 'light' || saved === 'dark' || saved === 'sepia') ? saved : 'sepia';
+        document.documentElement.dataset.theme = theme;
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) {
+          meta.setAttribute('content', theme === 'dark' ? '#17171d' : theme === 'light' ? '#f6f4ef' : '#fae8d4');
+        }
+      } catch (e) {
+        document.documentElement.dataset.theme = 'sepia';
+      }
+    })();
+  </script>
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Lora:ital,wght@0,400;0,500;0,600;1,400&family=Nunito+Sans:ital,opsz,wght@0,6..12,400;0,6..12,500;0,6..12,600;0,6..12,700;1,6..12,400&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Lora:ital,wght@0,400;0,500;0,600;1,400&family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;0,6..72,700;1,6..72,400&family=Nunito+Sans:ital,opsz,wght@0,6..12,400;0,6..12,500;0,6..12,600;0,6..12,700;1,6..12,400&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" />
 
   <style>
     html {
@@ -24,8 +40,18 @@
       margin: 0;
       padding: 0;
       min-height: 100%;
-      background-color: #f2eee6;
-      color: #32323d;
+      background-color: #fae8d4;
+      color: #2c241d;
+    }
+    html[data-theme="light"],
+    html[data-theme="light"] body {
+      background-color: #f6f4ef;
+      color: #262630;
+    }
+    html[data-theme="dark"],
+    html[data-theme="dark"] body {
+      background-color: #17171d;
+      color: #efe9df;
     }
     #main {
       opacity: 0;
@@ -44,18 +70,30 @@
       align-items: center;
       justify-content: center;
       gap: 20px;
-      background-color: #f2eee6;
+      background-color: #fae8d4;
       background-image:
-        radial-gradient(ellipse 68% 42% at 14% 8%, rgba(232, 205, 194, 0.42), transparent 68%),
-        radial-gradient(ellipse 62% 44% at 88% 12%, rgba(206, 224, 214, 0.44), transparent 70%),
-        radial-gradient(ellipse 58% 38% at 78% 82%, rgba(218, 211, 232, 0.34), transparent 68%),
-        radial-gradient(ellipse 52% 38% at 18% 76%, rgba(231, 224, 211, 0.72), transparent 68%);
+        radial-gradient(ellipse 68% 42% at 14% 8%, rgba(236, 200, 182, 0.44), transparent 68%),
+        radial-gradient(ellipse 62% 44% at 88% 12%, rgba(224, 236, 228, 0.42), transparent 70%),
+        radial-gradient(ellipse 58% 38% at 78% 82%, rgba(233, 227, 238, 0.34), transparent 68%),
+        radial-gradient(ellipse 52% 38% at 18% 76%, rgba(238, 216, 191, 0.68), transparent 68%);
       font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
       z-index: 9999;
       opacity: 1;
       visibility: visible;
       will-change: opacity;
       transition: opacity 0.38s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.38s ease;
+    }
+    html[data-theme="light"] .aj-splash {
+      background-color: #f6f4ef;
+      background-image:
+        radial-gradient(ellipse 68% 42% at 14% 8%, rgba(237, 212, 200, 0.36), transparent 68%),
+        radial-gradient(ellipse 62% 44% at 88% 12%, rgba(226, 239, 233, 0.38), transparent 70%);
+    }
+    html[data-theme="dark"] .aj-splash {
+      background-color: #17171d;
+      background-image:
+        radial-gradient(ellipse 68% 42% at 14% 8%, rgba(83, 58, 53, 0.28), transparent 68%),
+        radial-gradient(ellipse 62% 44% at 88% 12%, rgba(31, 51, 44, 0.32), transparent 70%);
     }
     .aj-splash.aj-hidden {
       opacity: 0;

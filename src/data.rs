@@ -105,6 +105,10 @@ pub struct Certification {
 pub enum ArticleBlock {
     Heading(&'static str),
     Paragraph(&'static str),
+    Code {
+        lang: &'static str,
+        code: &'static str,
+    },
     ArchitectureFlow(&'static str),
     HexagonalSketch,
     WorkspaceLayoutSketch,
@@ -864,7 +868,7 @@ pub const BLOG_POSTS: &[BlogPost] = &[BlogPost {
             "FastAPI is a great way to get a semantic search and ranking pipeline into production quickly. Over time, though, high-concurrency workloads start exposing the hidden cost of a Python microservice stack: multi-worker memory overhead, repeated JSON serialization between internal services, and unpredictable tail latency when CPU-bound scoring competes with async I/O.",
         ),
         ArticleBlock::Paragraph(
-            "When we set out to migrate a live semantic search system from FastAPI to Rust (Axum), the hardest part was never Rust syntax — it was changing the architecture in flight without breaking behavioral parity or disrupting production traffic. Below is a high-level walkthrough of how the migration actually took place, step by step.",
+            "When we set out to migrate a live semantic search system from FastAPI to Rust (Axum), the hardest part was never Rust syntax — it was changing the architecture in flight without breaking behavioral parity or disrupting production traffic. Before touching application code, evaluating ARM-based cloud VMs such as [Google Cloud Titanium](https://cloud.google.com/titanium) bought immediate latency headroom on Python. Below is the high-level walkthrough of how the Rust migration itself took place.",
         ),
         ArticleBlock::FieldNotes {
             stamp: "Architecture Field Notes",
@@ -929,7 +933,7 @@ pub const BLOG_POSTS: &[BlogPost] = &[BlogPost {
         ),
         ArticleBlock::HexagonalSketch,
         ArticleBlock::Paragraph(
-            "To keep a single binary modular as the codebase grows, we leaned on Cargo workspace boundaries so compile-time dependencies only ever flow inward (api → domain ← infra):",
+            "To keep a single binary modular as the codebase grows, we leaned on Cargo workspace boundaries so compile-time dependencies only ever flow inward (`api` → `domain` ← `infra`):",
         ),
         ArticleBlock::Bullets(&[
             (
@@ -950,9 +954,13 @@ pub const BLOG_POSTS: &[BlogPost] = &[BlogPost {
             ),
         ]),
         ArticleBlock::Paragraph(
-            "When laying out a hexagonal Rust web service on disk, there are two main structural approaches documented in Bulletproof Rust Web: a single-crate layout (modules under src/) for small-to-medium apps, and a Cargo workspace layout (separate crates under crates/) for larger codebases. We went with the workspace (multi-crate) layout:",
+            "When laying out a hexagonal Rust web service on disk, there are two main structural approaches documented in [Bulletproof Rust Web](https://gruberb.github.io/bulletproof-rust-web/project-structure.html): a single-crate layout (modules under `src/`) for small-to-medium apps, and a Cargo workspace layout (separate crates under `crates/`) for larger codebases. We went with the workspace (multi-crate) layout:",
         ),
         ArticleBlock::WorkspaceLayoutSketch,
+        ArticleBlock::Code {
+            lang: "toml",
+            code: "[workspace]\nmembers = [\"crates/*\"]\nresolver = \"2\"\n\n[profile.release]\nopt-level = 3\nlto = \"fat\"\ncodegen-units = 1",
+        },
         ArticleBlock::FieldNotes {
             stamp: "Hexagonal Layout & Compile-Time Notes",
             comparisons: &[
@@ -1026,8 +1034,12 @@ pub const BLOG_POSTS: &[BlogPost] = &[BlogPost {
         ),
         ArticleBlock::Heading("5. Parity Verification & Cold-Start Safety"),
         ArticleBlock::Paragraph(
-            "Before shifting production traffic onto the new binary, focus on two operational safeguards — proving behavioral equivalence and keeping rapid scale-outs crash-free:",
+            "Before shifting production traffic onto the new binary, focus on two operational safeguards — proving behavioral equivalence against the FastAPI baseline and keeping rapid scale-outs crash-free:",
         ),
+        ArticleBlock::Code {
+            lang: "shellsession",
+            code: "$ cargo build --release --target aarch64-unknown-linux-gnu\n$ parity-diff --baseline https://fastapi.internal --candidate http://127.0.0.1:8080 --queries benchmarks/top_queries.jsonl",
+        },
         ArticleBlock::Bullets(&[
             (
                 "Automated Parity Checks",
@@ -1040,10 +1052,10 @@ pub const BLOG_POSTS: &[BlogPost] = &[BlogPost {
         ]),
         ArticleBlock::Heading("6. Right-Sizing GKE Compute & Node Capacity"),
         ArticleBlock::Paragraph(
-            "One of the most overlooked savings after moving from Python to Rust happens in your Kubernetes node pools. Multi-worker Python services usually force you onto standard or memory-heavy machines just to keep worker processes from OOM-killing. A compiled Rust binary flips that equation completely: CPU becomes the primary constraint while memory usage drops to a fraction of what it used to be.",
+            "One of the most overlooked savings after moving from Python to Rust happens in your Kubernetes node pools. Multi-worker Python services usually force you onto `standard` or `highmem` machines just to keep worker processes from OOM-killing. A compiled Rust binary flips that equation completely: CPU becomes the primary constraint while memory usage drops to a fraction of what it used to be.",
         ),
         ArticleBlock::Paragraph(
-            "If you run on GKE, revisit both your machine shape and your per-node size. Across Google Cloud's general-purpose machine tiers — high-CPU, standard, and high-memory — high-CPU is the cheapest option. For the exact same amount of vCPU compute, choosing high-CPU over standard saves roughly 15% right out of the gate, simply because you stop paying for gigabytes of RAM your Rust pods never touch. Just as important: right-size the node capacity itself. You rarely need oversized nodes when pods are lean — smaller node sizes scale in finer increments, cut idle baseline waste off-peak, and reduce blast radius during rollouts.",
+            "If you run on GKE, revisit both your machine shape and your per-node size using the [GCP general-purpose pricing](https://cloud.google.com/products/compute/pricing/general-purpose) tiers. Across `highcpu`, `standard`, and `highmem`, `highcpu` is the cheapest tier — for the exact same amount of vCPU compute, choosing `highcpu` over `standard` saves roughly 15% right out of the gate, simply because you stop paying for gigabytes of RAM your Rust pods never touch. Just as important: right-size the node capacity itself so smaller nodes scale in finer increments and avoid stranding idle capacity off-peak.",
         ),
         ArticleBlock::FieldNotes {
             stamp: "GKE Cost & Right-Sizing Notes",
@@ -1207,8 +1219,12 @@ BlogPost {
         ]),
         ArticleBlock::Heading("3. Push Writes Off the Critical Path with Backpressure"),
         ArticleBlock::Paragraph(
-            "Once the GPU finishes scoring the misses, the user should never have to wait for Redis to persist those new entries. Hand the freshly computed `(item, hash, score)` tuples to a bounded in-memory channel and return the response immediately.",
+            "Once the GPU finishes scoring the misses, the user should never have to wait for Redis to persist those new entries. Hand the freshly computed `(item, hash, score)` tuples to a bounded in-memory channel and return the response immediately while a background task batches pipelined `HSET` and jittered `EXPIRE NX` commands:",
         ),
+        ArticleBlock::Code {
+            lang: "shellsession",
+            code: "$ redis-cli --pipe # coalesced async write-back batch (off critical path)\nHSET rerank:query_hash item_42 \"score:xxh3_64\"\nEXPIRE rerank:query_hash 259200 NX # 3-day base + jitter prevents expiration cliffs",
+        },
         ArticleBlock::FieldNotes {
             stamp: "Write-Back Safety Notes",
             comparisons: &[],
@@ -1241,7 +1257,7 @@ BlogPost {
         },
         ArticleBlock::Heading("4. Trim Logging Overhead & Ship Safely"),
         ArticleBlock::Paragraph(
-            "One of the most surprising contributors to tail latency was not the model itself, but hot-path logging. Serializing large candidate lists and full model request/response payloads at INFO level burns CPU, bloats log pipelines, and adds jitter right when concurrency peaks.",
+            "One of the most surprising contributors to tail latency was not the model itself, but hot-path logging. Serializing large candidate lists and full model request/response payloads at `INFO` level burns CPU, bloats log pipelines, and adds jitter right when concurrency peaks.",
         ),
         ArticleBlock::Paragraph(
             "Moving verbose payload logs behind debug guards — while keeping lightweight structured counters for hit ratio, miss batch size, and fallback rate — immediately removed hidden serialization drag. Combined with independent read/write feature gates, we could warm the cache silently in write-only mode, verify hit rates and memory headroom, and then enable cache reads gradually with zero risk to live search quality.",
@@ -1318,18 +1334,22 @@ BlogPost {
             }],
             sticky_notes: &[],
         },
-        ArticleBlock::Heading("1. Why a Single Mutex Breaks Async Servers"),
+        ArticleBlock::Heading("1. Why a Single `Mutex<Session>` Breaks Async Servers"),
         ArticleBlock::Paragraph(
-            "The first working prototype of ONNX in an async Rust server usually wraps a single Session inside a mutex and calls run() directly inside the async request handler. Under light local tests, it looks blazingly fast. Under real production concurrency, tail latency collapses.",
+            "The first working prototype of ONNX in an async Rust server usually wraps a single `Session` inside a mutex and calls `run()` directly inside the async request handler. Under light local tests, it looks blazingly fast. Under real production concurrency, tail latency collapses.",
         ),
         ArticleBlock::Paragraph(
             "Two things go wrong simultaneously: concurrent queries serialize behind the single lock, and synchronous CPU-bound tree traversal blocks Tokio's async worker threads — starving unrelated Redis reads, HTTP calls, and health checks sharing the same runtime.",
         ),
         ArticleBlock::OnnxPoolSketch,
-        ArticleBlock::Heading("2. Session Pooling, Semaphore Admission & Thread Pinning"),
+        ArticleBlock::Heading("2. Session Pooling, Semaphore Admission & `spawn_blocking`"),
         ArticleBlock::Paragraph(
             "To keep network I/O responsive while squeezing predictable throughput out of every CPU core, separate feature preparation on async threads from model execution on dedicated blocking threads:",
         ),
+        ArticleBlock::Code {
+            lang: "rust",
+            code: "let _permit = branch.semaphore.acquire().await?;\nlet mut session = branch.pool.checkout().await;\n\nlet scores = tokio::task::spawn_blocking(move || {\n    let res = session.run(ort::inputs![\"features\" => tensor_view]?);\n    branch.pool.return_session(session);\n    res\n}).await??;",
+        },
         ArticleBlock::Bullets(&[
             (
                 "Per-Branch Session Pool",
@@ -1353,7 +1373,7 @@ BlogPost {
             "Even with a fast inference engine, building a DataFrame object for a few dozen or hundred candidates on every query can easily cost more CPU time than the model evaluation itself. Schema validation, dictionary hashing, and scattered heap allocations add up quickly.",
         ),
         ArticleBlock::Paragraph(
-            "Instead, model the LTR stage as four clean, testable interfaces: an orchestrator, a feature provider, a deterministic feature encoder, and a model executor. The encoder writes every candidate's numerical and encoded categorical signals directly into a single pre-allocated row-major Vec<f32> sized to candidates × features, passing a zero-copy tensor view straight into ONNX Runtime.",
+            "Instead, model the LTR stage as four clean, testable interfaces: an orchestrator, a feature provider, a deterministic feature encoder, and a model executor. The encoder writes every candidate's numerical and encoded categorical signals directly into a single pre-allocated row-major `Vec<f32>` sized to `candidates × features`, passing a zero-copy tensor view straight into ONNX Runtime.",
         ),
         ArticleBlock::FieldNotes {
             stamp: "Resilience & Parity Notes",
