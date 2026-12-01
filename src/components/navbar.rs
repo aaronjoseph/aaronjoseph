@@ -7,7 +7,6 @@ pub fn Navbar(
     view: Signal<AppView>,
     cmd_open: Signal<bool>,
     mut active_blog_slug: Signal<Option<&'static str>>,
-    mut active_blog_tag: Signal<Option<&'static str>>,
 ) -> Element {
     let is_home = view() == AppView::Portfolio;
     let is_blog = view() == AppView::Blog;
@@ -63,7 +62,6 @@ pub fn Navbar(
                         aria_current: if is_blog { "page" } else { "false" },
                         onclick: move |_| {
                             active_blog_slug.set(None);
-                            active_blog_tag.set(None);
                             open_page(AppView::Blog);
                         },
                         "Blog"

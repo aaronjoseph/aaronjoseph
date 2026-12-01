@@ -9,7 +9,6 @@ enum CmdAction {
     Project(&'static str),
     Blog,
     BlogPost(&'static str),
-    BlogTag(&'static str),
     ResumeStyled,
     ResumeAts,
     CopyEmail,
@@ -29,7 +28,6 @@ pub fn CommandPalette(
     resume_style: Signal<ResumeStyle>,
     selected_project: Signal<Option<&'static str>>,
     mut active_blog_slug: Signal<Option<&'static str>>,
-    mut active_blog_tag: Signal<Option<&'static str>>,
     on_copy_email: EventHandler<()>,
 ) -> Element {
     let mut query = use_signal(String::new);
@@ -95,29 +93,13 @@ pub fn CommandPalette(
         },
     ];
 
+    // Make all blog essays AND their tags searchable right from the command palette
     for post in BLOG_POSTS {
         items.push(CmdItem {
             label: format!("Essay: {}", post.title),
             hint: post.date,
             keywords: format!("{} {} {}", post.topic, post.subtitle, post.tags.join(" ")),
             action: CmdAction::BlogPost(post.slug),
-        });
-    }
-
-    let mut seen_tags: Vec<&'static str> = Vec::new();
-    for post in BLOG_POSTS {
-        for tag in post.tags {
-            if !seen_tags.contains(tag) {
-                seen_tags.push(tag);
-            }
-        }
-    }
-    for tag in seen_tags {
-        items.push(CmdItem {
-            label: format!("Filter blog by tag #{tag}"),
-            hint: "Blog Tag",
-            keywords: format!("tag blog #{tag} {tag}"),
-            action: CmdAction::BlogTag(tag),
         });
     }
 
@@ -131,16 +113,13 @@ pub fn CommandPalette(
     }
 
     let q = query().trim().to_lowercase();
-    let q_clean = q.strip_prefix('#').unwrap_or(q.as_str());
     let filtered: Vec<CmdItem> = items
         .into_iter()
         .filter(|it| {
             q.is_empty()
                 || it.label.to_lowercase().contains(&q)
-                || it.label.to_lowercase().contains(q_clean)
-                || it.hint.to_lowercase().contains(q_clean)
+                || it.hint.to_lowercase().contains(&q)
                 || it.keywords.to_lowercase().contains(&q)
-                || it.keywords.to_lowercase().contains(q_clean)
         })
         .collect();
 
@@ -167,21 +146,12 @@ pub fn CommandPalette(
             CmdAction::Blog => {
                 selected_project.set(None);
                 active_blog_slug.set(None);
-                active_blog_tag.set(None);
                 view.set(AppView::Blog);
                 document::eval("window.scrollTo({ top: 0, behavior: 'instant' });");
             }
             CmdAction::BlogPost(slug) => {
                 selected_project.set(None);
-                active_blog_tag.set(None);
                 active_blog_slug.set(Some(slug));
-                view.set(AppView::Blog);
-                document::eval("window.scrollTo({ top: 0, behavior: 'instant' });");
-            }
-            CmdAction::BlogTag(tag) => {
-                selected_project.set(None);
-                active_blog_slug.set(None);
-                active_blog_tag.set(Some(tag));
                 view.set(AppView::Blog);
                 document::eval("window.scrollTo({ top: 0, behavior: 'instant' });");
             }
@@ -232,7 +202,7 @@ pub fn CommandPalette(
                         class: "cmd-input",
                         r#type: "text",
                         autofocus: true,
-                        placeholder: "Search essays, #tags, projects, or sections...",
+                        placeholder: "Search essays, tags, projects, or sections...",
                         value: "{query}",
                         oninput: move |evt| query.set(evt.value()),
                         onkeydown: move |evt| {
@@ -256,7 +226,7 @@ pub fn CommandPalette(
                     if filtered.is_empty() {
                         div {
                             style: "padding: 14px 12px; color: var(--text-3); font-size: 0.88rem;",
-                            "Nothing matching that — try 'Rust', 'ONNX', 'FastAPI', or 'resume'."
+                            "Nothing matching that — try 'Rust', 'Axum', 'ONNX', or 'resume'."
                         }
                     } else {
                         for item in filtered {

@@ -43,7 +43,6 @@ fn App() -> Element {
     let resume_style = use_signal(|| ResumeStyle::Styled);
     let mut selected_project = use_signal(|| Option::<&'static str>::None);
     let mut active_blog_slug = use_signal(|| Option::<&'static str>::None);
-    let mut active_blog_tag = use_signal(|| Option::<&'static str>::None);
     let mut cmd_open = use_signal(|| false);
     let mut toast = use_signal(|| Option::<String>::None);
 
@@ -177,7 +176,6 @@ fn App() -> Element {
     let open_blog = move |_| {
         selected_project.set(None);
         active_blog_slug.set(None);
-        active_blog_tag.set(None);
         view.set(AppView::Blog);
         document::eval("window.scrollTo({ top: 0, behavior: 'instant' });");
     };
@@ -198,7 +196,6 @@ fn App() -> Element {
                 view,
                 cmd_open,
                 active_blog_slug,
-                active_blog_tag,
             }
 
             match view() {
@@ -223,7 +220,6 @@ fn App() -> Element {
                     main {
                         BlogView {
                             active_slug: active_blog_slug,
-                            active_tag: active_blog_tag,
                             on_back: go_home,
                         }
                     }
@@ -244,7 +240,6 @@ fn App() -> Element {
                 resume_style,
                 selected_project,
                 active_blog_slug,
-                active_blog_tag,
                 on_copy_email: copy_email,
             }
 

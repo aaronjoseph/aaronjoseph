@@ -845,7 +845,118 @@ pub const DEEP_DIVE_PROJECTS: &[DeepDiveProject] = &[
 ];
 
 /// Add entries here (newest first) to publish blog posts on the dedicated Writing page.
-pub const BLOG_POSTS: &[BlogPost] = &[BlogPost {
+pub const BLOG_POSTS: &[BlogPost] = &[
+BlogPost {
+    slug: "rust-never-type-stabilized",
+    date: "Nov 2026",
+    year: "2026",
+    topic: "Rust Language",
+    read_time: "5 min read",
+    title: "Rust's Never Type (!) Is Finally Stable",
+    subtitle: "A practical look at Rust 1.100's stabilization of the ! primitive — uninhabited types, seamless control-flow coercions, replacing Infallible in Result<T, !>, and trait impls on &!.",
+    tags: &[
+        "Rust",
+        "Never Type",
+        "Type System",
+        "Infallible",
+        "Rust 1.100",
+    ],
+    blocks: &[
+        ArticleBlock::Paragraph(
+            "After nearly a decade of RFCs and edge-case design work, Rust 1.100 finally stabilized the `never` primitive type (`!`). Credit to [Rares Asaftei's write-up](https://asaft.dev/blog/never-type-stable/) for the inspiration to pull together my own notes on why this tiny one-character type makes everyday Rust cleaner.",
+        ),
+        ArticleBlock::Paragraph(
+            "If you want to try the examples locally, make sure you are on the latest stable toolchain:",
+        ),
+        ArticleBlock::Code {
+            lang: "shellsession",
+            code: "$ rustup update stable\n$ rustc --version\nrustc 1.100.0",
+        },
+        ArticleBlock::FieldNotes {
+            stamp: "Never Type Field Notes",
+            comparisons: &[
+                NotebookComparison {
+                    label: "Uninhabited Error Marker",
+                    before: "enum Infallible {}",
+                    after: "! (with Infallible = !)",
+                    delta: "Canonical primitive",
+                    tone: MetricTone::Signal,
+                },
+                NotebookComparison {
+                    label: "Diverging Expressions",
+                    before: "return / panic! / break",
+                    after: "Coerces cleanly to any T",
+                    delta: "Zero dummy branches",
+                    tone: MetricTone::Signal,
+                },
+                NotebookComparison {
+                    label: "Dead Branch Elimination",
+                    before: "Match unreachable Err arms",
+                    after: "Static unreachability proof",
+                    delta: "Cleaner generic signatures",
+                    tone: MetricTone::Accent,
+                },
+            ],
+            callouts: &[NotebookCallout {
+                style: CalloutStyle::GreenCheck,
+                title: "Key Takeaway · Zero-Value Type With Infinite Flexibility",
+                body: "Because no value of type `!` can ever be constructed at runtime, a computation typed as `!` can never return normally — which lets the compiler coerce it safely into whatever concrete type the surrounding expression expects.",
+                link: Some((
+                    "Rust Docs: Primitive Type never (!) ↗",
+                    "https://doc.rust-lang.org/std/primitive.never.html",
+                )),
+            }],
+            sticky_notes: &[],
+        },
+        ArticleBlock::Heading("1. What is the `never` type?"),
+        ArticleBlock::Paragraph(
+            "In type theory terms, `!` is Rust's bottom (uninhabited) type — a type with zero valid runtime values. According to [the never type documentation](https://doc.rust-lang.org/std/primitive.never.html), any expression that diverges instead of producing a value — such as `panic!()`, `return`, `continue`, `break`, or an infinite `loop {}` — has type `!`.",
+        ),
+        ArticleBlock::Paragraph(
+            "Because no value of `!` can ever exist, `!` coerces implicitly to every other type `T`. That rule is why mixed control flow inside `match` arms type-checks cleanly without dummy return values:",
+        ),
+        ArticleBlock::Code {
+            lang: "rust",
+            code: "let port: u16 = match env_port {\n    Ok(raw) => raw.parse()?,\n    Err(_) => return Err(ConfigError::MissingPort), // diverges as `!`, coerces to `u16`\n};",
+        },
+        ArticleBlock::Heading("2. Infallible APIs & `Result<T, !>`"),
+        ArticleBlock::Paragraph(
+            "Before `!` reached stable, libraries used [std::convert::Infallible](https://doc.rust-lang.org/std/convert/enum.Infallible.html) — an empty `enum` — whenever a trait asked for an error type that could never occur. With `!` stabilized, `std::convert::Infallible` becomes a type alias (`pub type Infallible = !;`) while new code can write `!` directly:",
+        ),
+        ArticleBlock::Code {
+            lang: "rust",
+            code: "impl std::str::FromStr for ExactName {\n    type Err = !;\n\n    fn from_str(s: &str) -> Result<Self, !> {\n        Ok(Self(s.to_owned()))\n    }\n}",
+        },
+        ArticleBlock::Heading("3. Traits on `!` and `self: &!`"),
+        ArticleBlock::Paragraph(
+            "One surprising nuance of an uninhabited type is implementing methods or traits that take `&self` (`self: &!`). At first glance, dereferencing `&!` looks dangerous because it implies producing a `!` value. In reality, it is completely sound: because no valid `!` exists in safe Rust, an `&!` reference cannot be constructed in reachable code either — so the body is statically unreachable:",
+        ),
+        ArticleBlock::Code {
+            lang: "rust",
+            code: "trait Describe {\n    fn describe(&self) -> &'static str;\n}\n\nimpl Describe for ! {\n    fn describe(&self) -> &'static str {\n        match *self {} // zero arms needed — statically unreachable\n    }\n}",
+        },
+        ArticleBlock::Heading("4. Why It Matters in Practice"),
+        ArticleBlock::Bullets(&[
+            (
+                "Self-Documenting Signatures",
+                "Returning `Result<T, !>` or `-> !` communicates directly in the type signature that a branch cannot fail or never returns.",
+            ),
+            (
+                "Seamless Fallback From Infallible",
+                "Keeping `pub type Infallible = !;` preserves backward compatibility across crates while unifying everything onto one canonical type.",
+            ),
+            (
+                "Empty-Match Ergonomics",
+                "Matching directly on unreachable variants needs zero runtime branches or `unreachable!()` panics once the type system knows a variant is `!`.",
+            ),
+            (
+                "Compiler Optimizations",
+                "Uninhabited enum variants let LLVM eliminate impossible tags and error paths completely during release builds.",
+            ),
+        ]),
+    ],
+},
+BlogPost {
     slug: "fastapi-to-rust-semantic-search",
     date: "Oct 2026",
     year: "2026",
