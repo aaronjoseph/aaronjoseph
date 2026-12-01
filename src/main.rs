@@ -33,40 +33,6 @@ pub enum ResumeStyle {
     Ats,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum ThemeMode {
-    Sepia,
-    Light,
-    Dark,
-}
-
-impl ThemeMode {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            ThemeMode::Sepia => "sepia",
-            ThemeMode::Light => "light",
-            ThemeMode::Dark => "dark",
-        }
-    }
-
-    pub fn from_str(s: &str) -> Option<Self> {
-        match s {
-            "sepia" => Some(ThemeMode::Sepia),
-            "light" => Some(ThemeMode::Light),
-            "dark" => Some(ThemeMode::Dark),
-            _ => None,
-        }
-    }
-
-    pub fn theme_color(self) -> &'static str {
-        match self {
-            ThemeMode::Sepia => "#fae8d4",
-            ThemeMode::Light => "#f6f4ef",
-            ThemeMode::Dark => "#17171d",
-        }
-    }
-}
-
 fn main() {
     dioxus::launch(App);
 }
@@ -75,42 +41,9 @@ fn main() {
 fn App() -> Element {
     let mut view = use_signal(|| AppView::Portfolio);
     let resume_style = use_signal(|| ResumeStyle::Styled);
-    let mut theme = use_signal(|| ThemeMode::Sepia);
     let mut selected_project = use_signal(|| Option::<&'static str>::None);
     let mut cmd_open = use_signal(|| false);
     let mut toast = use_signal(|| Option::<String>::None);
-
-    // Sync initial theme from DOM / localStorage set by head script
-    use_effect(move || {
-        spawn(async move {
-            let mut eval = document::eval(
-                r#"
-                try {
-                    const t = document.documentElement.dataset.theme || localStorage.getItem('ajm-theme') || 'sepia';
-                    dioxus.send(t);
-                } catch (e) {
-                    dioxus.send('sepia');
-                }
-                "#,
-            );
-            if let Ok(raw) = eval.recv::<String>().await {
-                if let Some(parsed) = ThemeMode::from_str(raw.trim()) {
-                    theme.set(parsed);
-                }
-            }
-        });
-    });
-
-    // Apply theme changes to <html> dataset, localStorage, and <meta name="theme-color">
-    use_effect(move || {
-        let cur = theme();
-        let name = cur.as_str();
-        let meta_color = cur.theme_color();
-        let js = format!(
-            "document.documentElement.dataset.theme = '{name}'; try {{ localStorage.setItem('ajm-theme', '{name}'); }} catch (e) {{}} const m = document.querySelector('meta[name=\"theme-color\"]'); if (m) m.setAttribute('content', '{meta_color}');"
-        );
-        document::eval(&js);
-    });
 
     // Cross-fade out the AJM splash loader only after main.css is genuinely applied
     // and webfonts are ready (with bounded timeouts), preventing any FOUC or font reflow jump.
@@ -254,13 +187,12 @@ fn App() -> Element {
         document::Link { rel: "icon", r#type: "image/svg+xml", href: FAVICON }
         document::Stylesheet { href: MAIN_CSS }
 
-        div { class: "app-shell",
+        div { class: if view() == AppView::Blog { "app-shell is-blog-theme" } else { "app-shell" },
             div { class: "bg-canvas", aria_hidden: "true" }
 
             Navbar {
                 view,
                 cmd_open,
-                theme,
             }
 
             match view() {
