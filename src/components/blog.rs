@@ -1598,10 +1598,14 @@ fn ArticleReader(
     slug: &'static str,
     on_back: EventHandler<()>,
     on_select_post: EventHandler<&'static str>,
+    on_select_tag: EventHandler<&'static str>,
 ) -> Element {
-    let Some(post) = BLOG_POSTS.iter().find(|p| p.slug == slug) else {
+    let Some(post_idx) = BLOG_POSTS.iter().position(|p| p.slug == slug) else {
         return rsx! {};
     };
+    let post = &BLOG_POSTS[post_idx];
+    let newer_post = post_idx.checked_sub(1).and_then(|i| BLOG_POSTS.get(i));
+    let older_post = BLOG_POSTS.get(post_idx + 1);
 
     let mut active_sec = use_signal(|| 0usize);
     let mut read_pct = use_signal(|| 0u32);
@@ -1743,20 +1747,72 @@ fn ArticleReader(
                 }
             }
 
-            // Column 2 (Center): Expanded, open borderless editorial article lane
+            // Column 2 (Center): Expanded, open Duckquill-inspired editorial article lane
             article { id: "article-shell", class: "article-shell",
                 header { id: "art-sec-0", class: "article-head", "data-art-sec": "0",
-                    div { class: "article-meta-row",
-                        span { class: "article-topic", "{post.topic}" }
-                        span { class: "blog-meta-mono", "{post.date} · {post.read_time}" }
-                    }
                     h1 { class: "article-title",
                         RichTitle { title: post.title }
                     }
+                    div { class: "article-meta-bar",
+                        span { class: "article-meta-item",
+                            svg {
+                                width: "14",
+                                height: "14",
+                                view_box: "0 0 24 24",
+                                fill: "none",
+                                stroke: "currentColor",
+                                stroke_width: "2",
+                                stroke_linecap: "round",
+                                stroke_linejoin: "round",
+                                "aria-hidden": "true",
+                                rect { x: "3", y: "4", width: "18", height: "18", rx: "2" }
+                                path { d: "M16 2v4M8 2v4M3 10h18" }
+                            }
+                            "{post.date}"
+                        }
+                        span { class: "article-meta-sep", "aria-hidden": "true", "·" }
+                        span { class: "article-meta-item",
+                            svg {
+                                width: "14",
+                                height: "14",
+                                view_box: "0 0 24 24",
+                                fill: "none",
+                                stroke: "currentColor",
+                                stroke_width: "2",
+                                stroke_linecap: "round",
+                                stroke_linejoin: "round",
+                                "aria-hidden": "true",
+                                circle { cx: "12", cy: "12", r: "9" }
+                                path { d: "M12 7v5l3 2" }
+                            }
+                            "{post.read_time}"
+                        }
+                        span { class: "article-meta-sep", "aria-hidden": "true", "·" }
+                        span { class: "article-meta-item", "Aaron Joseph Mathew" }
+                        span { class: "article-topic-pill", "{post.topic}" }
+                    }
                     p { class: "article-subtitle", "{post.subtitle}" }
-                    div { class: "chip-row",
+                    div { class: "tag-list",
                         for tag in post.tags {
-                            span { class: "chip", key: "{tag}", "{tag}" }
+                            {
+                                let tag_val = *tag;
+                                rsx! {
+                                    button {
+                                        key: "htag-{tag_val}",
+                                        class: "tag-pill",
+                                        r#type: "button",
+                                        title: "Filter essays tagged #{tag_val}",
+                                        onclick: move |_| {
+                                            document::eval(
+                                                "if (window.__ajmArticleScrollHandler) { window.removeEventListener('scroll', window.__ajmArticleScrollHandler); } window.scrollTo({ top: 0, behavior: 'instant' });",
+                                            );
+                                            on_select_tag.call(tag_val);
+                                        },
+                                        span { class: "tag-hash", "#" }
+                                        "{tag_val}"
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -1767,6 +1823,9 @@ fn ArticleReader(
                             ArticleBlock::Heading(h) => {
                                 let hid = block_heading_ids[idx].unwrap_or(0);
                                 let el_id = format!("art-sec-{hid}");
+                                let scroll_js = format!(
+                                    "const el = document.getElementById('{el_id}'); if (el) el.scrollIntoView({{ behavior: 'smooth', block: 'start' }});"
+                                );
                                 rsx! {
                                     h2 {
                                         key: "h-{idx}",
@@ -1774,6 +1833,16 @@ fn ArticleReader(
                                         class: "article-h2",
                                         "data-art-sec": "{hid}",
                                         InlineProse { text: *h }
+                                        button {
+                                            class: "h2-anchor",
+                                            r#type: "button",
+                                            title: "Jump to section",
+                                            aria_label: "Jump to section",
+                                            onclick: move |_| {
+                                                document::eval(&scroll_js);
+                                            },
+                                            "#"
+                                        }
                                     }
                                 }
                             }
@@ -1851,6 +1920,78 @@ fn ArticleReader(
                         }
                     }
                 }
+
+                // Duckquill-inspired Article Footer: Tags + Back to Top + Newer/Older Essay Cards
+                footer { class: "article-footer",
+                    div { class: "article-foot-bar",
+                        div { class: "tag-list",
+                            for tag in post.tags {
+                                {
+                                    let tag_val = *tag;
+                                    rsx! {
+                                        button {
+                                            key: "ftag-{tag_val}",
+                                            class: "tag-pill",
+                                            r#type: "button",
+                                            title: "Filter essays tagged #{tag_val}",
+                                            onclick: move |_| {
+                                                document::eval(
+                                                    "if (window.__ajmArticleScrollHandler) { window.removeEventListener('scroll', window.__ajmArticleScrollHandler); } window.scrollTo({ top: 0, behavior: 'instant' });",
+                                                );
+                                                on_select_tag.call(tag_val);
+                                            },
+                                            span { class: "tag-hash", "#" }
+                                            "{tag_val}"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        button {
+                            class: "back-top-btn",
+                            r#type: "button",
+                            onclick: move |_| {
+                                document::eval("window.scrollTo({ top: 0, behavior: 'smooth' });");
+                            },
+                            "↑ Back to top"
+                        }
+                    }
+
+                    div { class: "post-nav",
+                        if let Some(newer) = newer_post {
+                            {
+                                let nslug = newer.slug;
+                                rsx! {
+                                    button {
+                                        class: "post-nav-card is-prev",
+                                        r#type: "button",
+                                        onclick: move |_| on_select_post.call(nslug),
+                                        span { class: "post-nav-kicker", "← Newer essay · {newer.date}" }
+                                        span { class: "post-nav-title", "{newer.title}" }
+                                    }
+                                }
+                            }
+                        } else {
+                            div {}
+                        }
+
+                        if let Some(older) = older_post {
+                            {
+                                let oslug = older.slug;
+                                rsx! {
+                                    button {
+                                        class: "post-nav-card is-next",
+                                        r#type: "button",
+                                        onclick: move |_| on_select_post.call(oslug),
+                                        span { class: "post-nav-kicker", "Older essay · {older.date} →" }
+                                        span { class: "post-nav-title", "{older.title}" }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             // Column 3 (Right): Moving sticky Reading Guide
@@ -1913,17 +2054,59 @@ fn ArticleReader(
 }
 
 /// Dedicated standalone Blog / Writing page with:
-/// 1) Chronological Timeline (timestamp on the left, newest first)
+/// 1) Searchable Chronological Timeline & Tag Archive
 /// 2) By-Topic Indented Tree Index (grouped by subject with vertical guides & year)
-/// 3) 3-column Article Reader with Left Recent Posts, Center Open Editorial Prose, Right Reading Guide
+/// 3) 3-column Duckquill-inspired Article Reader with searchable #tags & Prev/Next navigation
 #[component]
-pub fn BlogView(on_back: EventHandler<()>) -> Element {
+pub fn BlogView(
+    mut active_slug: Signal<Option<&'static str>>,
+    mut active_tag: Signal<Option<&'static str>>,
+    on_back: EventHandler<()>,
+) -> Element {
     let mut layout_mode = use_signal(|| BlogLayoutMode::Timeline);
-    let mut active_slug = use_signal(|| Option::<&'static str>::None);
+    let mut search_query = use_signal(String::new);
 
-    // Unique topic groups in insertion order
-    let mut published_topics: Vec<&'static str> = Vec::new();
+    // Unique tags with counts in insertion order
+    let mut all_tags: Vec<(&'static str, usize)> = Vec::new();
     for post in BLOG_POSTS {
+        for tag in post.tags {
+            if let Some((_, count)) = all_tags.iter_mut().find(|(t, _)| *t == *tag) {
+                *count += 1;
+            } else {
+                all_tags.push((tag, 1));
+            }
+        }
+    }
+
+    let raw_q = search_query();
+    let q_trimmed = raw_q.trim().to_lowercase();
+    let q_clean = q_trimmed.strip_prefix('#').unwrap_or(q_trimmed.as_str());
+    let cur_tag = active_tag();
+
+    let matching_posts: Vec<&crate::data::BlogPost> = BLOG_POSTS
+        .iter()
+        .filter(|post| {
+            let tag_ok = match cur_tag {
+                Some(t) => post.tags.contains(&t),
+                None => true,
+            };
+            let q_ok = if q_trimmed.is_empty() {
+                true
+            } else {
+                post.title.to_lowercase().contains(&q_trimmed)
+                    || post.title.to_lowercase().contains(q_clean)
+                    || post.subtitle.to_lowercase().contains(q_clean)
+                    || post.topic.to_lowercase().contains(q_clean)
+                    || post.date.to_lowercase().contains(q_clean)
+                    || post.tags.iter().any(|t| t.to_lowercase().contains(q_clean))
+            };
+            tag_ok && q_ok
+        })
+        .collect();
+
+    // Unique topic groups among matching posts
+    let mut published_topics: Vec<&'static str> = Vec::new();
+    for post in &matching_posts {
         if !published_topics.contains(&post.topic) {
             published_topics.push(post.topic);
         }
@@ -1946,6 +2129,11 @@ pub fn BlogView(on_back: EventHandler<()>) -> Element {
                         on_select_post: move |new_slug| {
                             active_slug.set(Some(new_slug));
                             document::eval("window.scrollTo({ top: 0, behavior: 'instant' });");
+                        },
+                        on_select_tag: move |tag_val| {
+                            active_slug.set(None);
+                            active_tag.set(Some(tag_val));
+                            search_query.set(String::new());
                         },
                     }
                 } else {
@@ -1984,32 +2172,169 @@ pub fn BlogView(on_back: EventHandler<()>) -> Element {
                             " & Essays"
                         }
                         p { class: "blog-intro",
-                            "A quiet place to write down what I'm learning — mostly about production search, Rust for ML, latency mysteries, and evaluating AI systems. Newer posts sit at the top with their date on the left."
+                            "A quiet place to write down what I'm learning — mostly about production search, Rust for ML, latency mysteries, and evaluating AI systems. Search below or click any #tag to filter."
                         }
                     }
 
-                    if layout_mode() == BlogLayoutMode::Timeline {
+                    // Search bar + Interactive #tag strip
+                    div { class: "blog-filter-box",
+                        div { class: "blog-search-wrap",
+                            svg {
+                                class: "blog-search-ico",
+                                width: "16",
+                                height: "16",
+                                view_box: "0 0 24 24",
+                                fill: "none",
+                                stroke: "currentColor",
+                                stroke_width: "2",
+                                stroke_linecap: "round",
+                                stroke_linejoin: "round",
+                                "aria-hidden": "true",
+                                circle { cx: "11", cy: "11", r: "7" }
+                                path { d: "M20 20 L16.2 16.2" }
+                            }
+                            input {
+                                class: "blog-search-input",
+                                r#type: "search",
+                                placeholder: "Search essays by title, topic, or #tag (e.g. Rust, Axum, ONNX)...",
+                                value: "{raw_q}",
+                                oninput: move |evt| search_query.set(evt.value()),
+                            }
+                            if !raw_q.is_empty() {
+                                button {
+                                    class: "blog-search-clear",
+                                    r#type: "button",
+                                    title: "Clear search",
+                                    aria_label: "Clear search",
+                                    onclick: move |_| search_query.set(String::new()),
+                                    "×"
+                                }
+                            }
+                        }
+
+                        div { class: "blog-tag-strip", role: "group", aria_label: "Filter by tag",
+                            button {
+                                class: if cur_tag.is_none() { "tag-pill is-active" } else { "tag-pill" },
+                                r#type: "button",
+                                onclick: move |_| active_tag.set(None),
+                                "All ({BLOG_POSTS.len()})"
+                            }
+                            for (tag_name, tag_count) in all_tags {
+                                {
+                                    let selected = cur_tag == Some(tag_name);
+                                    rsx! {
+                                        button {
+                                            key: "filter-{tag_name}",
+                                            class: if selected { "tag-pill is-active" } else { "tag-pill" },
+                                            r#type: "button",
+                                            onclick: move |_| {
+                                                if selected {
+                                                    active_tag.set(None);
+                                                } else {
+                                                    active_tag.set(Some(tag_name));
+                                                }
+                                            },
+                                            span { class: "tag-hash", "#" }
+                                            "{tag_name}"
+                                            span { class: "tag-count", "{tag_count}" }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if let Some(tag_val) = cur_tag {
+                            div { class: "tag-archive-banner",
+                                span {
+                                    "Showing "
+                                    strong { "{matching_posts.len()}" }
+                                    if matching_posts.len() == 1 {
+                                        " essay tagged "
+                                    } else {
+                                        " essays tagged "
+                                    }
+                                    span { class: "tag-archive-chip", "#{tag_val}" }
+                                }
+                                button {
+                                    class: "text-btn",
+                                    r#type: "button",
+                                    onclick: move |_| active_tag.set(None),
+                                    "Clear tag ×"
+                                }
+                            }
+                        }
+                    }
+
+                    if matching_posts.is_empty() {
+                        div { class: "blog-empty",
+                            p { "No essays matched that search or tag combination." }
+                            button {
+                                class: "btn btn-ghost",
+                                r#type: "button",
+                                onclick: move |_| {
+                                    active_tag.set(None);
+                                    search_query.set(String::new());
+                                },
+                                "Reset filters"
+                            }
+                        }
+                    } else if layout_mode() == BlogLayoutMode::Timeline {
                         div { class: "blog-timeline-list",
-                            for post in BLOG_POSTS {
+                            for post in matching_posts {
                                 {
                                     let slug = post.slug;
                                     rsx! {
-                                        button {
+                                        div {
                                             key: "{slug}",
                                             class: "blog-tl-row clickable",
-                                            r#type: "button",
-                                            onclick: move |_| {
-                                                active_slug.set(Some(slug));
-                                                document::eval("window.scrollTo({ top: 0, behavior: 'instant' });");
-                                            },
                                             div { class: "blog-tl-date", "{post.date}" }
                                             div { class: "blog-tl-body",
-                                                div { class: "blog-tl-topic", "{post.topic} · {post.read_time}" }
-                                                h2 { class: "blog-tl-title",
-                                                    RichTitle { title: post.title }
+                                                button {
+                                                    class: "blog-tl-main-btn",
+                                                    r#type: "button",
+                                                    onclick: move |_| {
+                                                        active_slug.set(Some(slug));
+                                                        document::eval("window.scrollTo({ top: 0, behavior: 'instant' });");
+                                                    },
+                                                    div { class: "blog-tl-topic", "{post.topic} · {post.read_time}" }
+                                                    h2 { class: "blog-tl-title",
+                                                        RichTitle { title: post.title }
+                                                    }
+                                                    p { class: "blog-tl-sub", "{post.subtitle}" }
                                                 }
-                                                p { class: "blog-tl-sub", "{post.subtitle}" }
-                                                span { class: "blog-read-cue", "Read essay →" }
+                                                div { class: "blog-tl-tags",
+                                                    for tag in post.tags {
+                                                        {
+                                                            let tag_val = *tag;
+                                                            let tag_active = cur_tag == Some(tag_val);
+                                                            rsx! {
+                                                                button {
+                                                                    key: "row-{slug}-{tag_val}",
+                                                                    class: if tag_active { "tag-pill is-sm is-active" } else { "tag-pill is-sm" },
+                                                                    r#type: "button",
+                                                                    onclick: move |_| {
+                                                                        if tag_active {
+                                                                            active_tag.set(None);
+                                                                        } else {
+                                                                            active_tag.set(Some(tag_val));
+                                                                        }
+                                                                    },
+                                                                    span { class: "tag-hash", "#" }
+                                                                    "{tag_val}"
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                button {
+                                                    class: "blog-read-cue-btn",
+                                                    r#type: "button",
+                                                    onclick: move |_| {
+                                                        active_slug.set(Some(slug));
+                                                        document::eval("window.scrollTo({ top: 0, behavior: 'instant' });");
+                                                    },
+                                                    "Read essay →"
+                                                }
                                             }
                                         }
                                     }
@@ -2024,7 +2349,7 @@ pub fn BlogView(on_back: EventHandler<()>) -> Element {
                                     div { class: "tree-group", key: "{group}",
                                         div { class: "tree-group-title", "{group}" }
                                         div { class: "tree-items",
-                                            for post in BLOG_POSTS.iter().filter(|p| p.topic == group) {
+                                            for post in matching_posts.iter().copied().filter(|p| p.topic == group) {
                                                 {
                                                     let slug = post.slug;
                                                     rsx! {

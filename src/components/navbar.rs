@@ -3,7 +3,12 @@ use dioxus::prelude::*;
 use crate::AppView;
 
 #[component]
-pub fn Navbar(view: Signal<AppView>, cmd_open: Signal<bool>) -> Element {
+pub fn Navbar(
+    view: Signal<AppView>,
+    cmd_open: Signal<bool>,
+    mut active_blog_slug: Signal<Option<&'static str>>,
+    mut active_blog_tag: Signal<Option<&'static str>>,
+) -> Element {
     let is_home = view() == AppView::Portfolio;
     let is_blog = view() == AppView::Blog;
     let is_resume = view() == AppView::Resume;
@@ -56,7 +61,11 @@ pub fn Navbar(view: Signal<AppView>, cmd_open: Signal<bool>) -> Element {
                         class: if is_blog { "fnav-link is-active" } else { "fnav-link" },
                         r#type: "button",
                         aria_current: if is_blog { "page" } else { "false" },
-                        onclick: move |_| open_page(AppView::Blog),
+                        onclick: move |_| {
+                            active_blog_slug.set(None);
+                            active_blog_tag.set(None);
+                            open_page(AppView::Blog);
+                        },
                         "Blog"
                     }
                     button {
