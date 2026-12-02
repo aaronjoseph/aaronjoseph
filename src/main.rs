@@ -15,7 +15,7 @@ use components::{
     stack::StackSection,
     systems::SystemsSection,
 };
-use data::EMAIL;
+use data::{BLOG_POSTS, DEEP_DIVE_PROJECTS, EMAIL};
 
 const FAVICON: Asset = asset!("/assets/favicon.svg");
 const MAIN_CSS: Asset = asset!("/assets/main.css");
@@ -43,8 +43,104 @@ fn App() -> Element {
     let resume_style = use_signal(|| ResumeStyle::Styled);
     let mut selected_project = use_signal(|| Option::<&'static str>::None);
     let mut active_blog_slug = use_signal(|| Option::<&'static str>::None);
+    let mut route_ready = use_signal(|| false);
     let mut cmd_open = use_signal(|| false);
     let mut toast = use_signal(|| Option::<String>::None);
+
+    // Sync initial URL query params (?project=..., ?blog=..., ?view=blog|resume) and handle Back/Forward
+    use_effect(move || {
+        spawn(async move {
+            let mut eval = document::eval(
+                r#"
+                const encodeRoute = () => {
+                    const p = new URLSearchParams(window.location.search);
+                    const proj = p.get('project');
+                    if (proj) return 'project|' + proj;
+                    const blog = p.get('blog');
+                    if (blog) return 'blog|' + blog;
+                    const v = p.get('view');
+                    if (v === 'blog') return 'blog|';
+                    if (v === 'resume') return 'resume|';
+                    return 'home|';
+                };
+                dioxus.send(encodeRoute());
+                if (!window.__ajmPopBound) {
+                    window.__ajmPopBound = true;
+                    window.addEventListener('popstate', () => {
+                        dioxus.send(encodeRoute());
+                    });
+                }
+                "#,
+            );
+
+            let mut first = true;
+            while let Ok(msg) = eval.recv::<String>().await {
+                let mut parts = msg.splitn(2, '|');
+                let kind = parts.next().unwrap_or("home");
+                let param = parts.next().unwrap_or("");
+
+                match kind {
+                    "project" => {
+                        view.set(AppView::Portfolio);
+                        active_blog_slug.set(None);
+                        let matched = DEEP_DIVE_PROJECTS
+                            .iter()
+                            .find(|p| p.id == param)
+                            .map(|p| p.id);
+                        selected_project.set(matched);
+                        if first && matched.is_some() {
+                            document::eval(
+                                "setTimeout(() => { const el = document.querySelector('#systems'); if (el) el.scrollIntoView({ behavior: 'instant' }); }, 40);",
+                            );
+                        }
+                    }
+                    "blog" => {
+                        selected_project.set(None);
+                        view.set(AppView::Blog);
+                        let matched = if param.is_empty() {
+                            None
+                        } else {
+                            BLOG_POSTS.iter().find(|p| p.slug == param).map(|p| p.slug)
+                        };
+                        active_blog_slug.set(matched);
+                    }
+                    "resume" => {
+                        selected_project.set(None);
+                        active_blog_slug.set(None);
+                        view.set(AppView::Resume);
+                    }
+                    _ => {
+                        selected_project.set(None);
+                        active_blog_slug.set(None);
+                        view.set(AppView::Portfolio);
+                    }
+                }
+
+                if first {
+                    first = false;
+                    route_ready.set(true);
+                }
+            }
+        });
+    });
+
+    // Reflect active view / project / blog post cleanly in window.location.search for shareable URLs
+    use_effect(move || {
+        if !route_ready() {
+            return;
+        }
+        let desired = match (view(), selected_project(), active_blog_slug()) {
+            (AppView::Portfolio, Some(pid), _) => format!("?project={pid}"),
+            (AppView::Portfolio, None, _) => String::new(),
+            (AppView::Blog, _, Some(slug)) => format!("?blog={slug}"),
+            (AppView::Blog, _, None) => "?view=blog".to_string(),
+            (AppView::Resume, _, _) => "?view=resume".to_string(),
+        };
+        let js = format!(
+            "if (window.location.search !== '{desired}') {{ window.history.pushState(null, '', window.location.pathname + '{desired}'); }}"
+        );
+        document::eval(&js);
+    });
 
     // Cross-fade out the AJM splash loader only after main.css is genuinely applied
     // and webfonts are ready (with bounded timeouts), preventing any FOUC or font reflow jump.

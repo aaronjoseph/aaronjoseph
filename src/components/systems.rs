@@ -297,8 +297,9 @@ pub fn NotebookFieldNotes(
 }
 
 #[component]
-pub fn SystemsSection(selected_project: Signal<Option<&'static str>>) -> Element {
+pub fn SystemsSection(mut selected_project: Signal<Option<&'static str>>) -> Element {
     let mut company_filter = use_signal(|| "all");
+    let mut copied_project_link = use_signal(|| Option::<&'static str>::None);
 
     let mut companies: Vec<(&'static str, &'static str)> = vec![("all", "All Projects")];
     for p in DEEP_DIVE_PROJECTS {
@@ -442,22 +443,74 @@ pub fn SystemsSection(selected_project: Signal<Option<&'static str>>) -> Element
                             }
                             p { class: "drawer-sub", "{proj.one_liner}" }
                         }
-                        button {
-                            class: "icon-btn drawer-close",
-                            r#type: "button",
-                            aria_label: "Close deep dive",
-                            title: "Close (Esc)",
-                            onclick: move |_| selected_project.set(None),
-                            svg {
-                                width: "17",
-                                height: "17",
-                                view_box: "0 0 24 24",
-                                fill: "none",
-                                stroke: "currentColor",
-                                stroke_width: "2.2",
-                                stroke_linecap: "round",
-                                stroke_linejoin: "round",
-                                path { d: "M18 6 6 18M6 6l12 12" }
+                        div { class: "drawer-head-actions",
+                            button {
+                                class: if copied_project_link() == Some(proj.id) { "drawer-share-btn is-copied" } else { "drawer-share-btn" },
+                                r#type: "button",
+                                title: "Copy direct hyperlink to this project deep dive",
+                                onclick: move |_| {
+                                    let pid = proj.id;
+                                    let js = format!(
+                                        "const u = window.location.origin + window.location.pathname + '?project={pid}'; navigator.clipboard && navigator.clipboard.writeText(u).catch(() => {{}});"
+                                    );
+                                    document::eval(&js);
+                                    copied_project_link.set(Some(pid));
+                                    spawn(async move {
+                                        let mut t = document::eval("setTimeout(() => dioxus.send(true), 1800);");
+                                        let _ = t.recv::<bool>().await;
+                                        if copied_project_link() == Some(pid) {
+                                            copied_project_link.set(None);
+                                        }
+                                    });
+                                },
+                                if copied_project_link() == Some(proj.id) {
+                                    svg {
+                                        width: "13",
+                                        height: "13",
+                                        view_box: "0 0 24 24",
+                                        fill: "none",
+                                        stroke: "currentColor",
+                                        stroke_width: "2.4",
+                                        stroke_linecap: "round",
+                                        stroke_linejoin: "round",
+                                        "aria-hidden": "true",
+                                        path { d: "M20 6 9 17l-5-5" }
+                                    }
+                                    span { "Copied link" }
+                                } else {
+                                    svg {
+                                        width: "13",
+                                        height: "13",
+                                        view_box: "0 0 24 24",
+                                        fill: "none",
+                                        stroke: "currentColor",
+                                        stroke_width: "2.1",
+                                        stroke_linecap: "round",
+                                        stroke_linejoin: "round",
+                                        "aria-hidden": "true",
+                                        path { d: "M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" }
+                                        path { d: "M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" }
+                                    }
+                                    span { "Copy link" }
+                                }
+                            }
+                            button {
+                                class: "icon-btn drawer-close",
+                                r#type: "button",
+                                aria_label: "Close deep dive",
+                                title: "Close (Esc)",
+                                onclick: move |_| selected_project.set(None),
+                                svg {
+                                    width: "17",
+                                    height: "17",
+                                    view_box: "0 0 24 24",
+                                    fill: "none",
+                                    stroke: "currentColor",
+                                    stroke_width: "2.2",
+                                    stroke_linecap: "round",
+                                    stroke_linejoin: "round",
+                                    path { d: "M18 6 6 18M6 6l12 12" }
+                                }
                             }
                         }
                     }

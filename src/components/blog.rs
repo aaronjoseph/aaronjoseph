@@ -1608,6 +1608,7 @@ fn ArticleReader(
 
     let mut active_sec = use_signal(|| 0usize);
     let mut read_pct = use_signal(|| 0u32);
+    let mut copied_post_link = use_signal(|| false);
 
     // Collect Overview + every Heading block in order
     let mut sections: Vec<(usize, &'static str)> = vec![(0, "Overview")];
@@ -1751,7 +1752,32 @@ fn ArticleReader(
                 header { id: "art-sec-0", class: "article-head", "data-art-sec": "0",
                     div { class: "article-meta-row",
                         span { class: "article-topic", "{post.topic}" }
-                        span { class: "blog-meta-mono", "{post.date} · {post.read_time}" }
+                        div { class: "article-meta-right",
+                            span { class: "blog-meta-mono", "{post.date} · {post.read_time}" }
+                            button {
+                                class: if copied_post_link() { "drawer-share-btn is-copied" } else { "drawer-share-btn" },
+                                r#type: "button",
+                                title: "Copy direct hyperlink to this essay",
+                                onclick: move |_| {
+                                    let bslug = post.slug;
+                                    let js = format!(
+                                        "const u = window.location.origin + window.location.pathname + '?blog={bslug}'; navigator.clipboard && navigator.clipboard.writeText(u).catch(() => {{}});"
+                                    );
+                                    document::eval(&js);
+                                    copied_post_link.set(true);
+                                    spawn(async move {
+                                        let mut t = document::eval("setTimeout(() => dioxus.send(true), 1800);");
+                                        let _ = t.recv::<bool>().await;
+                                        copied_post_link.set(false);
+                                    });
+                                },
+                                if copied_post_link() {
+                                    "Copied ✓"
+                                } else {
+                                    "Copy link"
+                                }
+                            }
+                        }
                     }
                     h1 { class: "article-title",
                         RichTitle { title: post.title }

@@ -993,6 +993,56 @@ section h2 {
   color: var(--text-2);
 }
 
+.drawer-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.drawer-share-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: transform 0.2s var(--ease-playful), border-color 0.16s ease, background-color 0.16s ease, color 0.16s ease;
+}
+
+.drawer-share-btn:hover {
+  border-color: var(--orange);
+  color: var(--ink);
+  background: var(--surface);
+  transform: translateY(-1px);
+}
+
+.drawer-share-btn.is-copied {
+  background: var(--sage-soft);
+  border-color: var(--sage);
+  color: var(--sage);
+}
+
+.article-meta-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.article-meta-right .drawer-share-btn {
+  height: 28px;
+  padding: 0 11px;
+  font-size: 0.71rem;
+  background: var(--surface);
+}
+
 .drawer-close {
   flex-shrink: 0;
 }
