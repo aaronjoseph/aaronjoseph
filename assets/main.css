@@ -3126,6 +3126,181 @@ section h2 {
   display: block;
 }
 
+/* Live Animated PlanetScale-style Python vs. Rust Visuals */
+.anim-race-sheet {
+  gap: 14px;
+}
+
+.anim-ctrl-btn {
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 4px 11px;
+  border-radius: 999px;
+  transition: border-color 0.16s ease, color 0.16s ease, background-color 0.16s ease;
+}
+
+.anim-ctrl-btn:hover {
+  border-color: var(--orange);
+  color: var(--ink);
+}
+
+.anim-race-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.anim-cpu-card {
+  background: rgba(250, 248, 243, 0.9);
+  border: 1px solid rgba(50, 50, 61, 0.12);
+  border-radius: 14px;
+  padding: 12px 12px 10px;
+  display: grid;
+  gap: 8px;
+}
+
+.anim-ops-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(50, 50, 61, 0.1);
+}
+
+.anim-mem-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(50, 50, 61, 0.1);
+}
+
+.anim-lang {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #32323d;
+}
+
+.anim-expr {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: #5e5d6b;
+}
+
+.anim-ops-right {
+  text-align: right;
+  line-height: 1;
+}
+
+.anim-ops-num {
+  font-family: var(--font-mono);
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: #32323d;
+}
+
+.anim-cpu-card.is-py .anim-ops-num {
+  color: #b44a2f;
+}
+
+.anim-cpu-card.is-rs .anim-ops-num {
+  color: #2c6350;
+}
+
+.anim-ops-lbl {
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #848292;
+  margin-top: 2px;
+}
+
+.anim-mem-badge {
+  font-family: var(--font-mono);
+  font-size: 0.67rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.anim-mem-badge.is-miss {
+  background: #f3e7e1;
+  color: #b44a2f;
+}
+
+.anim-mem-badge.is-hit {
+  background: #e1ede7;
+  color: #2c6350;
+}
+
+.anim-step-box rect {
+  fill: #ffffff;
+  stroke: rgba(50, 50, 61, 0.25);
+  stroke-width: 1.3;
+  transition: fill 0.14s ease, stroke 0.14s ease;
+}
+
+.anim-step-box text {
+  fill: #32323d;
+  transition: fill 0.14s ease;
+}
+
+.anim-step-box.is-active rect {
+  fill: #fde3d8;
+  stroke: #d97c60;
+  stroke-width: 1.8;
+}
+
+.anim-step-box.is-active text {
+  fill: #9c381f;
+}
+
+.anim-step-box.is-rs.is-active rect {
+  fill: #daf3e6;
+  stroke: #3f7c66;
+  stroke-width: 1.8;
+}
+
+.anim-step-box.is-rs.is-active text {
+  fill: #1f6b4f;
+}
+
+.anim-bar-cell {
+  fill: rgba(50, 50, 61, 0.09);
+  transition: fill 0.12s ease;
+}
+
+.anim-bar-cell.py.is-filled {
+  fill: #d97c60;
+}
+
+.anim-bar-cell.rs.is-filled {
+  fill: #3f7c66;
+}
+
+.anim-caption {
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-size: 0.84rem;
+  color: #5e5d6b;
+  text-align: center;
+}
+
+@media (max-width: 720px) {
+  .anim-race-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 .blog-read-cue {
   display: inline-flex;
   align-items: center;

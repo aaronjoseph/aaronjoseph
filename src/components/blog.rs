@@ -9,6 +9,486 @@ enum BlogLayoutMode {
     ByTopic,
 }
 
+/// Live animated PlanetScale-style SVG comparing `user.age + 1` in Python (Interpreter)
+/// vs. Rust (Native Code) using requestAnimationFrame + SVG getPointAtLength() + IntersectionObserver.
+#[component]
+fn CpuExecutionRaceSketch() -> Element {
+    let mut paused = use_signal(|| false);
+
+    use_effect(move || {
+        document::eval(
+            r#"
+            (function() {
+                const root = document.getElementById('cpu-race-visual');
+                if (!root || root.dataset.bound === '1') return;
+                root.dataset.bound = '1';
+
+                const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+                const pyWire = root.querySelector('#py-wire');
+                const rsWire = root.querySelector('#rs-wire');
+                const pyPkt = root.querySelector('#py-pkt');
+                const rsPkt = root.querySelector('#rs-pkt');
+                const pyOpsEl = root.querySelector('#py-ops');
+                const rsOpsEl = root.querySelector('#rs-ops');
+                const pySteps = Array.from(root.querySelectorAll('[data-py-step]'));
+                const rsStep = root.querySelector('[data-rs-step]');
+                const pyBars = Array.from(root.querySelectorAll('#py-bars rect'));
+                const rsBars = Array.from(root.querySelectorAll('#rs-bars rect'));
+
+                if (!pyWire || !rsWire || !pyPkt || !rsPkt) return;
+
+                const pyLen = pyWire.getTotalLength();
+                const rsLen = rsWire.getTotalLength();
+                const totalBars = pyBars.length;
+                const cycleMs = 8800; // Full 20-bar race duration
+                const pyOpsPerCycle = 2;
+                const rsOpsPerCycle = 19;
+
+                const renderFrame = (progress) => {
+                    // Python completes 2 slow loops per cycle
+                    const pyTotal = progress * pyOpsPerCycle;
+                    const pyLocal = pyTotal % 1;
+                    const pyPt = pyWire.getPointAtLength(pyLocal * pyLen);
+                    pyPkt.setAttribute('transform', `translate(${pyPt.x.toFixed(1)} ${pyPt.y.toFixed(1)})`);
+
+                    const activeIdx = Math.min(pySteps.length - 1, Math.floor(pyLocal * pySteps.length));
+                    pySteps.forEach((el, i) => {
+                        el.classList.toggle('is-active', i === activeIdx);
+                    });
+
+                    const pyDone = Math.min(pyOpsPerCycle, Math.floor(pyTotal));
+                    if (pyOpsEl) pyOpsEl.textContent = String(pyDone);
+                    pyBars.forEach((rect, i) => {
+                        rect.classList.toggle('is-filled', i < pyDone);
+                    });
+
+                    // Rust completes 19 fast loops per cycle
+                    const rsTotal = progress * rsOpsPerCycle;
+                    const rsLocal = rsTotal % 1;
+                    const rsPt = rsWire.getPointAtLength(rsLocal * rsLen);
+                    rsPkt.setAttribute('transform', `translate(${rsPt.x.toFixed(1)} ${rsPt.y.toFixed(1)})`);
+                    if (rsStep) rsStep.classList.add('is-active');
+
+                    const rsDone = Math.min(rsOpsPerCycle, Math.floor(rsTotal));
+                    if (rsOpsEl) rsOpsEl.textContent = String(rsDone);
+                    rsBars.forEach((rect, i) => {
+                        rect.classList.toggle('is-filled', i < Math.min(totalBars, rsDone));
+                    });
+                };
+
+                if (reduced) {
+                    renderFrame(0.99);
+                    return;
+                }
+
+                let inView = true;
+                let elapsed = 0;
+                let lastTs = 0;
+                let rafId = 0;
+
+                const step = (ts) => {
+                    if (!document.body.contains(root)) return;
+                    if (!lastTs) lastTs = ts;
+                    const dt = Math.min(64, ts - lastTs);
+                    lastTs = ts;
+
+                    const isPaused = root.dataset.paused === '1';
+                    if (!isPaused && inView) {
+                        elapsed = (elapsed + dt) % (cycleMs + 1100);
+                        const progress = Math.min(1, elapsed / cycleMs);
+                        renderFrame(progress);
+                    }
+                    rafId = requestAnimationFrame(step);
+                };
+
+                if ('IntersectionObserver' in window) {
+                    const io = new IntersectionObserver((entries) => {
+                        entries.forEach((e) => { inView = e.isIntersecting; });
+                    }, { threshold: 0.1 });
+                    io.observe(root);
+                }
+
+                renderFrame(0.18);
+                rafId = requestAnimationFrame(step);
+                void rafId;
+            })();
+            "#,
+        );
+    });
+
+    use_effect(move || {
+        let p = if paused() { "1" } else { "0" };
+        let js = format!(
+            "const r = document.getElementById('cpu-race-visual'); if (r) r.dataset.paused = '{p}';"
+        );
+        document::eval(&js);
+    });
+
+    rsx! {
+        div { id: "cpu-race-visual", class: "nb-sheet anim-race-sheet",
+            div { class: "nb-sheet-head",
+                span { class: "nb-stamp", "Live CPU Race · user.age + 1" }
+                button {
+                    class: "anim-ctrl-btn",
+                    r#type: "button",
+                    onclick: move |_| paused.toggle(),
+                    if paused() { "▶ Play" } else { "❚❚ Pause" }
+                }
+            }
+
+            div { class: "anim-race-grid",
+                // LEFT: Python Interpreter
+                div { class: "anim-cpu-card is-py",
+                    div { class: "anim-ops-row",
+                        div {
+                            div { class: "anim-lang", "PYTHON" }
+                            div { class: "anim-expr", "user.age + 1" }
+                        }
+                        div { class: "anim-ops-right",
+                            div { id: "py-ops", class: "anim-ops-num", "0" }
+                            div { class: "anim-ops-lbl", "OPS" }
+                        }
+                    }
+
+                    svg {
+                        class: "nb-sketch-svg anim-svg",
+                        view_box: "0 0 280 220",
+                        fill: "none",
+                        role: "img",
+                        "aria-label": "Python interpreter CPU loop executing five sequential steps per user.age + 1 operation: Find age, Check types, Unwrap, ADD, and Box int",
+
+                        // Outer chip outline + top/bottom pins
+                        rect { x: "20", y: "14", width: "240", height: "176", rx: "10", fill: "#faf8f3", stroke: "#32323d", stroke_width: "1.6" }
+                        for px in [36, 56, 76, 96, 116, 136, 156, 176, 196, 216, 236] {
+                            line { x1: "{px}", y1: "6", x2: "{px}", y2: "14", stroke: "#848292", stroke_width: "1.8" }
+                            line { x1: "{px}", y1: "190", x2: "{px}", y2: "198", stroke: "#848292", stroke_width: "1.8" }
+                        }
+                        for py in [32, 54, 76, 98, 120, 142, 164] {
+                            line { x1: "12", y1: "{py}", x2: "20", y2: "{py}", stroke: "#848292", stroke_width: "1.8" }
+                            line { x1: "260", y1: "{py}", x2: "268", y2: "{py}", stroke: "#848292", stroke_width: "1.8" }
+                        }
+
+                        text { x: "32", y: "31", fill: "#32323d", font_family: "var(--font-mono)", font_size: "10.5", font_weight: "700", "CPU" }
+                        text { x: "248", y: "31", text_anchor: "end", fill: "#848292", font_family: "var(--font-mono)", font_size: "9", "INTERPRETER" }
+
+                        // Winding wire connecting the 5 interpreter steps
+                        path {
+                            id: "py-wire",
+                            d: "M 22 52 H 68 M 212 52 H 232 V 81 H 68 M 212 81 H 232 V 110 H 68 M 212 110 H 232 V 139 H 68 M 212 139 H 232 V 168 H 68 M 212 168 H 248 V 188",
+                            stroke: "rgba(132, 130, 146, 0.55)",
+                            stroke_width: "1.5",
+                            stroke_linejoin: "round",
+                            fill: "none",
+                        }
+
+                        // 5 Interpreter step boxes
+                        g { class: "anim-step-box", "data-py-step": "0",
+                            rect { x: "68", y: "41", width: "144", height: "22", rx: "5" }
+                            text { x: "140", y: "55.5", text_anchor: "middle", font_family: "var(--font-mono)", font_size: "9.8", font_weight: "600", "Find age" }
+                        }
+                        g { class: "anim-step-box", "data-py-step": "1",
+                            rect { x: "68", y: "70", width: "144", height: "22", rx: "5" }
+                            text { x: "140", y: "84.5", text_anchor: "middle", font_family: "var(--font-mono)", font_size: "9.8", font_weight: "600", "Check types" }
+                        }
+                        g { class: "anim-step-box", "data-py-step": "2",
+                            rect { x: "68", y: "99", width: "144", height: "22", rx: "5" }
+                            text { x: "140", y: "113.5", text_anchor: "middle", font_family: "var(--font-mono)", font_size: "9.8", font_weight: "600", "Unwrap" }
+                        }
+                        g { class: "anim-step-box", "data-py-step": "3",
+                            rect { x: "68", y: "128", width: "144", height: "22", rx: "5" }
+                            text { x: "140", y: "142.5", text_anchor: "middle", font_family: "var(--font-mono)", font_size: "9.8", font_weight: "600", "ADD" }
+                        }
+                        g { class: "anim-step-box", "data-py-step": "4",
+                            rect { x: "68", y: "157", width: "144", height: "22", rx: "5" }
+                            text { x: "140", y: "171.5", text_anchor: "middle", font_family: "var(--font-mono)", font_size: "9.8", font_weight: "600", "Box int" }
+                        }
+
+                        // Animated packet dot
+                        g { id: "py-pkt", transform: "translate(22 52)",
+                            circle { r: "4.5", fill: "#d97c60" }
+                            circle { r: "2", fill: "#ffffff" }
+                        }
+
+                        // Bottom 20-cell OPS bar
+                        g { id: "py-bars", transform: "translate(20 203)",
+                            for i in 0..20 {
+                                rect {
+                                    key: "pb-{i}",
+                                    class: "anim-bar-cell py",
+                                    x: "{i * 12}",
+                                    y: "0",
+                                    width: "10",
+                                    height: "10",
+                                    rx: "2",
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // RIGHT: Rust Native Code
+                div { class: "anim-cpu-card is-rs",
+                    div { class: "anim-ops-row",
+                        div {
+                            div { class: "anim-lang", "RUST" }
+                            div { class: "anim-expr", "user.age + 1" }
+                        }
+                        div { class: "anim-ops-right",
+                            div { id: "rs-ops", class: "anim-ops-num", "0" }
+                            div { class: "anim-ops-lbl", "OPS" }
+                        }
+                    }
+
+                    svg {
+                        class: "nb-sketch-svg anim-svg",
+                        view_box: "0 0 280 220",
+                        fill: "none",
+                        role: "img",
+                        "aria-label": "Rust native CPU executing a single ADD instruction directly per user.age + 1 operation",
+
+                        rect { x: "20", y: "14", width: "240", height: "176", rx: "10", fill: "#faf8f3", stroke: "#32323d", stroke_width: "1.6" }
+                        for px in [36, 56, 76, 96, 116, 136, 156, 176, 196, 216, 236] {
+                            line { x1: "{px}", y1: "6", x2: "{px}", y2: "14", stroke: "#848292", stroke_width: "1.8" }
+                            line { x1: "{px}", y1: "190", x2: "{px}", y2: "198", stroke: "#848292", stroke_width: "1.8" }
+                        }
+                        for py in [32, 54, 76, 98, 120, 142, 164] {
+                            line { x1: "12", y1: "{py}", x2: "20", y2: "{py}", stroke: "#848292", stroke_width: "1.8" }
+                            line { x1: "260", y1: "{py}", x2: "268", y2: "{py}", stroke: "#848292", stroke_width: "1.8" }
+                        }
+
+                        text { x: "32", y: "31", fill: "#32323d", font_family: "var(--font-mono)", font_size: "10.5", font_weight: "700", "CPU" }
+                        text { x: "248", y: "31", text_anchor: "end", fill: "#848292", font_family: "var(--font-mono)", font_size: "9", "NATIVE CODE" }
+
+                        // Direct fast wire straight through ADD
+                        path {
+                            id: "rs-wire",
+                            d: "M 22 104 H 74 M 206 104 H 246 V 188",
+                            stroke: "rgba(63, 124, 102, 0.55)",
+                            stroke_width: "1.8",
+                            stroke_linejoin: "round",
+                            fill: "none",
+                        }
+
+                        // Single ADD box
+                        g { class: "anim-step-box is-rs is-active", "data-rs-step": "0",
+                            rect { x: "74", y: "88", width: "132", height: "32", rx: "6" }
+                            text { x: "140", y: "108", text_anchor: "middle", font_family: "var(--font-mono)", font_size: "11.5", font_weight: "700", "ADD" }
+                        }
+
+                        // Animated packet dot
+                        g { id: "rs-pkt", transform: "translate(22 104)",
+                            circle { r: "4.5", fill: "#3f7c66" }
+                            circle { r: "2", fill: "#ffffff" }
+                        }
+
+                        // Bottom 20-cell OPS bar
+                        g { id: "rs-bars", transform: "translate(20 203)",
+                            for i in 0..20 {
+                                rect {
+                                    key: "rb-{i}",
+                                    class: "anim-bar-cell rs",
+                                    x: "{i * 12}",
+                                    y: "0",
+                                    width: "10",
+                                    height: "10",
+                                    rx: "2",
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            div { class: "anim-caption",
+                "Illustrative cycle: Python pays lookup, type-check, unbox, and box steps every time; Rust emits a direct native ADD."
+            }
+        }
+    }
+}
+
+/// Live animated SVG comparing Python pointer-chasing heap objects vs. Rust contiguous Vec<User>.
+#[component]
+fn MemoryLayoutRaceSketch() -> Element {
+    use_effect(move || {
+        document::eval(
+            r#"
+            (function() {
+                const root = document.getElementById('mem-race-visual');
+                if (!root || root.dataset.bound === '1') return;
+                root.dataset.bound = '1';
+
+                const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+                const pyHops = Array.from(root.querySelectorAll('[data-mem-py]'));
+                const rsSlots = Array.from(root.querySelectorAll('[data-mem-rs]'));
+                const pyScan = root.querySelector('#mem-py-scan');
+                const rsScan = root.querySelector('#mem-rs-scan');
+
+                const pyTargets = [
+                    { x: 64, y: 112 },
+                    { x: 204, y: 146 },
+                    { x: 112, y: 162 },
+                    { x: 214, y: 98 },
+                ];
+                const rsTargets = [
+                    { x: 56, y: 118 },
+                    { x: 112, y: 118 },
+                    { x: 168, y: 118 },
+                    { x: 224, y: 118 },
+                ];
+
+                const render = (stepIdx) => {
+                    pyHops.forEach((el, i) => el.classList.toggle('is-active', i === stepIdx));
+                    rsSlots.forEach((el, i) => el.classList.toggle('is-active', i === stepIdx));
+                    if (pyScan) {
+                        const t = pyTargets[stepIdx];
+                        pyScan.setAttribute('transform', `translate(${t.x} ${t.y})`);
+                    }
+                    if (rsScan) {
+                        const t = rsTargets[stepIdx];
+                        rsScan.setAttribute('transform', `translate(${t.x} ${t.y})`);
+                    }
+                };
+
+                render(0);
+                if (reduced) return;
+
+                let tick = 0;
+                const id = setInterval(() => {
+                    if (!document.body.contains(root)) {
+                        clearInterval(id);
+                        return;
+                    }
+                    tick = (tick + 1) % 4;
+                    render(tick);
+                }, 900);
+            })();
+            "#,
+        );
+    });
+
+    rsx! {
+        div { id: "mem-race-visual", class: "nb-sheet anim-race-sheet",
+            div { class: "nb-sheet-head",
+                span { class: "nb-stamp", "Memory Layout · Scanning 4 Users" }
+            }
+
+            div { class: "anim-race-grid",
+                // LEFT: Python List of Heap Pointers
+                div { class: "anim-cpu-card is-py",
+                    div { class: "anim-mem-head",
+                        span { class: "anim-lang", "PYTHON LIST" }
+                        span { class: "anim-mem-badge is-miss", "Pointer chasing" }
+                    }
+
+                    svg {
+                        class: "nb-sketch-svg anim-svg",
+                        view_box: "0 0 280 186",
+                        fill: "none",
+                        role: "img",
+                        "aria-label": "Python list storing pointers to scattered PyObject heap boxes across memory",
+
+                        // List array header
+                        rect { x: "20", y: "14", width: "240", height: "32", rx: "7", fill: "#faf8f3", stroke: "#32323d", stroke_width: "1.4" }
+                        text { x: "30", y: "33", fill: "#848292", font_family: "var(--font-mono)", font_size: "8.2", font_weight: "700", "ptrs:" }
+                        rect { x: "66", y: "20", width: "42", height: "20", rx: "4", fill: "#f3e7e1", stroke: "#d97c60", stroke_width: "1.1" }
+                        text { x: "87", y: "33", text_anchor: "middle", fill: "#a95138", font_family: "var(--font-mono)", font_size: "7.5", "0x1a" }
+                        rect { x: "114", y: "20", width: "42", height: "20", rx: "4", fill: "#f3e7e1", stroke: "#d97c60", stroke_width: "1.1" }
+                        text { x: "135", y: "33", text_anchor: "middle", fill: "#a95138", font_family: "var(--font-mono)", font_size: "7.5", "0x9f" }
+                        rect { x: "162", y: "20", width: "42", height: "20", rx: "4", fill: "#f3e7e1", stroke: "#d97c60", stroke_width: "1.1" }
+                        text { x: "183", y: "33", text_anchor: "middle", fill: "#a95138", font_family: "var(--font-mono)", font_size: "7.5", "0x4c" }
+                        rect { x: "210", y: "20", width: "42", height: "20", rx: "4", fill: "#f3e7e1", stroke: "#d97c60", stroke_width: "1.1" }
+                        text { x: "231", y: "33", text_anchor: "middle", fill: "#a95138", font_family: "var(--font-mono)", font_size: "7.5", "0xe2" }
+
+                        // Dashed pointer lines crossing to scattered heap boxes
+                        path { d: "M 87 46 C 72 68, 66 76, 64 94", stroke: "#d97c60", stroke_width: "1.2", stroke_dasharray: "3 3" }
+                        path { d: "M 135 46 C 148 80, 188 100, 204 128", stroke: "#d97c60", stroke_width: "1.2", stroke_dasharray: "3 3" }
+                        path { d: "M 183 46 C 155 82, 128 118, 112 144", stroke: "#d97c60", stroke_width: "1.2", stroke_dasharray: "3 3" }
+                        path { d: "M 231 46 C 232 60, 224 68, 214 80", stroke: "#d97c60", stroke_width: "1.2", stroke_dasharray: "3 3" }
+
+                        // Scattered PyObject heap boxes
+                        g { class: "anim-step-box", "data-mem-py": "0",
+                            rect { x: "24", y: "94", width: "80", height: "34", rx: "7" }
+                            text { x: "64", y: "109", text_anchor: "middle", font_family: "var(--font-mono)", font_size: "7.5", font_weight: "700", "PyObject u0" }
+                            text { x: "64", y: "121", text_anchor: "middle", fill: "#848292", font_family: "var(--font-mono)", font_size: "6.8", "rc · type · dict" }
+                        }
+                        g { class: "anim-step-box", "data-mem-py": "1",
+                            rect { x: "164", y: "128", width: "80", height: "34", rx: "7" }
+                            text { x: "204", y: "143", text_anchor: "middle", font_family: "var(--font-mono)", font_size: "7.5", font_weight: "700", "PyObject u1" }
+                            text { x: "204", y: "155", text_anchor: "middle", fill: "#848292", font_family: "var(--font-mono)", font_size: "6.8", "rc · type · dict" }
+                        }
+                        g { class: "anim-step-box", "data-mem-py": "2",
+                            rect { x: "72", y: "144", width: "80", height: "34", rx: "7" }
+                            text { x: "112", y: "159", text_anchor: "middle", font_family: "var(--font-mono)", font_size: "7.5", font_weight: "700", "PyObject u2" }
+                            text { x: "112", y: "171", text_anchor: "middle", fill: "#848292", font_family: "var(--font-mono)", font_size: "6.8", "rc · type · dict" }
+                        }
+                        g { class: "anim-step-box", "data-mem-py": "3",
+                            rect { x: "174", y: "80", width: "80", height: "34", rx: "7" }
+                            text { x: "214", y: "95", text_anchor: "middle", font_family: "var(--font-mono)", font_size: "7.5", font_weight: "700", "PyObject u3" }
+                            text { x: "214", y: "107", text_anchor: "middle", fill: "#848292", font_family: "var(--font-mono)", font_size: "6.8", "rc · type · dict" }
+                        }
+
+                        circle { id: "mem-py-scan", r: "4", fill: "#d97c60", transform: "translate(64 112)" }
+                    }
+                }
+
+                // RIGHT: Rust Contiguous Vec<User>
+                div { class: "anim-cpu-card is-rs",
+                    div { class: "anim-mem-head",
+                        span { class: "anim-lang", "RUST Vec<User>" }
+                        span { class: "anim-mem-badge is-hit", "1 cache line" }
+                    }
+
+                    svg {
+                        class: "nb-sketch-svg anim-svg",
+                        view_box: "0 0 280 186",
+                        fill: "none",
+                        role: "img",
+                        "aria-label": "Rust Vec<User> storing four contiguous struct values side by side inside one CPU cache line",
+
+                        // Cache line bracket label
+                        rect { x: "20", y: "52", width: "240", height: "86", rx: "12", fill: "rgba(225, 237, 231, 0.48)", stroke: "#3f7c66", stroke_width: "1.4", stroke_dasharray: "5 4" }
+                        rect { x: "66", y: "42", width: "148", height: "18", rx: "9", fill: "#e1ede7", stroke: "rgba(63, 124, 102, 0.3)" }
+                        text { x: "140", y: "54", text_anchor: "middle", fill: "#2c6350", font_family: "var(--font-mono)", font_size: "8", font_weight: "700", "SINGLE 64-BYTE CACHE LINE" }
+
+                        // 4 contiguous struct slots
+                        g { class: "anim-step-box is-rs", "data-mem-rs": "0",
+                            rect { x: "30", y: "74", width: "52", height: "48", rx: "6" }
+                            text { x: "56", y: "94", text_anchor: "middle", font_family: "var(--font-mono)", font_size: "8.8", font_weight: "700", "u0" }
+                            text { x: "56", y: "109", text_anchor: "middle", fill: "#5e5d6b", font_family: "var(--font-mono)", font_size: "7.3", "age: 29" }
+                        }
+                        g { class: "anim-step-box is-rs", "data-mem-rs": "1",
+                            rect { x: "86", y: "74", width: "52", height: "48", rx: "6" }
+                            text { x: "112", y: "94", text_anchor: "middle", font_family: "var(--font-mono)", font_size: "8.8", font_weight: "700", "u1" }
+                            text { x: "112", y: "109", text_anchor: "middle", fill: "#5e5d6b", font_family: "var(--font-mono)", font_size: "7.3", "age: 34" }
+                        }
+                        g { class: "anim-step-box is-rs", "data-mem-rs": "2",
+                            rect { x: "142", y: "74", width: "52", height: "48", rx: "6" }
+                            text { x: "168", y: "94", text_anchor: "middle", font_family: "var(--font-mono)", font_size: "8.8", font_weight: "700", "u2" }
+                            text { x: "168", y: "109", text_anchor: "middle", fill: "#5e5d6b", font_family: "var(--font-mono)", font_size: "7.3", "age: 25" }
+                        }
+                        g { class: "anim-step-box is-rs", "data-mem-rs": "3",
+                            rect { x: "198", y: "74", width: "52", height: "48", rx: "6" }
+                            text { x: "224", y: "94", text_anchor: "middle", font_family: "var(--font-mono)", font_size: "8.8", font_weight: "700", "u3" }
+                            text { x: "224", y: "109", text_anchor: "middle", fill: "#5e5d6b", font_family: "var(--font-mono)", font_size: "7.3", "age: 41" }
+                        }
+
+                        // Sequential scan indicator arrow below
+                        path { d: "M 40 156 H 240", stroke: "#3f7c66", stroke_width: "1.8", stroke_linecap: "round" }
+                        path { d: "M 234 151 L 242 156 L 234 161", stroke: "#3f7c66", stroke_width: "1.8", stroke_linecap: "round", stroke_linejoin: "round" }
+                        text { x: "140", y: "173", text_anchor: "middle", fill: "#2c6350", font_family: "var(--font-mono)", font_size: "7.8", font_weight: "700", "zero metadata headers · hardware prefetcher loves this" }
+
+                        circle { id: "mem-rs-scan", r: "4", fill: "#3f7c66", transform: "translate(56 118)" }
+                    }
+                }
+            }
+
+            div { class: "anim-caption",
+                "Python hops across scattered heap addresses with per-object headers; Rust scans tightly packed structs sequentially."
+            }
+        }
+    }
+}
+
 /// Handcrafted ruled-notebook SVG sketch of the hexagonal Rust monolith & bulkhead pools.
 #[component]
 fn HexagonalNotebookSketch() -> Element {
@@ -1838,6 +2318,16 @@ fn ArticleReader(
                             ArticleBlock::OnnxPoolSketch => rsx! {
                                 div { key: "ox-{idx}", class: "article-nb-wrap",
                                     OnnxPoolNotebookSketch {}
+                                }
+                            },
+                            ArticleBlock::CpuExecutionRaceSketch => rsx! {
+                                div { key: "cr-{idx}", class: "article-nb-wrap",
+                                    CpuExecutionRaceSketch {}
+                                }
+                            },
+                            ArticleBlock::MemoryLayoutRaceSketch => rsx! {
+                                div { key: "mr-{idx}", class: "article-nb-wrap",
+                                    MemoryLayoutRaceSketch {}
                                 }
                             },
                             ArticleBlock::Bullets(items) => rsx! {

@@ -114,6 +114,8 @@ pub enum ArticleBlock {
     WorkspaceLayoutSketch,
     AsyncCacheSketch,
     OnnxPoolSketch,
+    CpuExecutionRaceSketch,
+    MemoryLayoutRaceSketch,
     Bullets(&'static [(&'static str, &'static str)]),
     FieldNotes {
         stamp: &'static str,
@@ -846,6 +848,124 @@ pub const DEEP_DIVE_PROJECTS: &[DeepDiveProject] = &[
 
 /// Add entries here (newest first) to publish blog posts on the dedicated Writing page.
 pub const BLOG_POSTS: &[BlogPost] = &[
+BlogPost {
+    slug: "why-python-is-slower-than-rust",
+    date: "Dec 2026",
+    year: "2026",
+    topic: "Search & Rust Systems",
+    read_time: "6 min read",
+    title: "Why Python Is Slower Than Rust (Visualized)",
+    subtitle: "An interactive look under the hood — comparing interpreted dynamic lookups, pointer-chasing heap objects, and the GIL against native LLVM machine code, flat memory layouts, and fearless concurrency.",
+    tags: &[
+        "Rust",
+        "Python",
+        "Performance",
+        "Memory Layout",
+        "LLVM",
+        "Concurrency",
+    ],
+    blocks: &[
+        ArticleBlock::Paragraph(
+            "Everyone knows Rust is faster than Python — usually by an order of magnitude or two on CPU-bound code. What's less obvious until you build high-throughput services in both languages is *where* that gap actually comes from. It's rarely one magic trick; it's a stack of small runtime taxes that Python pays on every single line of code, and Rust pushes out to compile time.",
+        ),
+        ArticleBlock::Paragraph(
+            "Inspired by the crisp interactive diagrams in [PlanetScale's Go vs. Rust](https://planetscale.com/blog/go-vs-rust), below are two live SVG visuals walking through the exact work your CPU and memory controller do in Python versus Rust.",
+        ),
+        ArticleBlock::FieldNotes {
+            stamp: "Python vs. Rust Field Notes",
+            comparisons: &[
+                NotebookComparison {
+                    label: "Execution Model",
+                    before: "Bytecode interpreter loop",
+                    after: "Native LLVM machine code",
+                    delta: "Zero dispatch overhead",
+                    tone: MetricTone::Signal,
+                },
+                NotebookComparison {
+                    label: "Type Checking",
+                    before: "Runtime lookup every call",
+                    after: "Verified once at compile time",
+                    delta: "Static offsets & unboxed math",
+                    tone: MetricTone::Signal,
+                },
+                NotebookComparison {
+                    label: "Memory Layout",
+                    before: "List of pointers → heap objects",
+                    after: "Flat contiguous Vec<T>",
+                    delta: "Cache-line friendly scans",
+                    tone: MetricTone::Accent,
+                },
+                NotebookComparison {
+                    label: "Parallel CPU Work",
+                    before: "GIL + multi-process workers",
+                    after: "Shared-memory OS/async threads",
+                    delta: "Lower RAM & zero IPC copy",
+                    tone: MetricTone::Signal,
+                },
+            ],
+            callouts: &[NotebookCallout {
+                style: CalloutStyle::GreenCheck,
+                title: "Nuance · Python Isn't Slow When It Delegates to Native Code",
+                body: "Libraries like NumPy, Polars, PyTorch, and ONNX Runtime feel fast because Python only orchestrates the call while C, C++, or Rust loops execute over contiguous buffers underneath. Python hurts most in request-path glue logic, per-item loops, dynamic dict transforms, and high-concurrency serving.",
+                link: Some((
+                    "Inspiration: PlanetScale — Go vs. Rust ↗",
+                    "https://planetscale.com/blog/go-vs-rust",
+                )),
+            }],
+            sticky_notes: &[],
+        },
+        ArticleBlock::Heading("1. Every Line Pays a Lookup Tax: `user.age + 1`"),
+        ArticleBlock::Paragraph(
+            "Take an innocent expression like `user.age + 1`. Because Python is dynamically typed and interpreted, variables don't carry fixed layouts or compile-time guarantees. Every time that line executes, the interpreter has to look up `age` on the object, inspect the runtime types on both sides of `+`, unbox the underlying integers, perform the addition, and allocate/box the result back into a heap object.",
+        ),
+        ArticleBlock::Paragraph(
+            "In Rust, the compiler already knows `user` is a struct, `age` sits at a fixed byte offset, and `+` is a single native integer addition instruction. Watch how many operations finish in the exact same time window:",
+        ),
+        ArticleBlock::CpuExecutionRaceSketch,
+        ArticleBlock::Code {
+            lang: "rust",
+            code: "struct User {\n    age: u32,\n}\n\nfn next_age(user: &User) -> u32 {\n    user.age + 1 // compiles to a single load + add instruction\n}",
+        },
+        ArticleBlock::Heading("2. Pointer Chasing vs. Flat Contiguous Memory"),
+        ArticleBlock::Paragraph(
+            "Even if you ignore interpreter dispatch overhead, Python and Rust arrange data completely differently in RAM. A Python `list` of user objects does not store the objects next to each other — it stores an array of pointers scattered across the heap. Each integer or struct carries metadata (reference count, type pointer, and dictionary/slot header).",
+        ),
+        ArticleBlock::Paragraph(
+            "Modern CPUs don't fetch single bytes from RAM; they pull **cache lines** (typically 64 bytes at a time). When Rust iterates over a `Vec<User>`, neighboring structs arrive already warm in L1 cache. When Python walks a list of objects, every hop risks chasing a cold memory address:",
+        ),
+        ArticleBlock::MemoryLayoutRaceSketch,
+        ArticleBlock::Heading("3. Compile-Time Work vs. Runtime Work"),
+        ArticleBlock::Paragraph(
+            "Rust trades slower builds for dramatically faster execution. Before a Rust binary ever runs, `rustc` checks types, lifetimes, and ownership rules, then hands optimized IR to LLVM for inlining, dead-code elimination, bounds-check removal, and loop vectorization (`opt-level = 3`, Fat LTO). Python skips that whole upfront phase — which is why editing a script feels instant, but running tight loops in production costs far more CPU.",
+        ),
+        ArticleBlock::Code {
+            lang: "shellsession",
+            code: "$ cargo build --release\n   Compiling service v0.1.0\n    Finished `release` profile [optimized] target(s)\n# Type checks, borrow checks, inlining & LLVM passes paid once at build time",
+        },
+        ArticleBlock::Heading("4. Why Memory & Concurrency Multiply the Gap"),
+        ArticleBlock::Paragraph(
+            "When teams scale a Python API across CPU cores, the GIL pushes them toward spawning multiple worker processes. Each worker duplicates the interpreter, imported libraries, and warmed caches in RAM. In Rust, one multithreaded process shares read-only state safely across every core with zero garbage collector pauses and a fraction of the memory footprint:",
+        ),
+        ArticleBlock::Bullets(&[
+            (
+                "No Interpreter Overhead",
+                "Rust emits native machine code with zero bytecode fetch-decode-dispatch loop per operation.",
+            ),
+            (
+                "Predictable Tail Latency",
+                "Deterministic drop semantics (RAII) replace tracing GC pauses and reference-count traffic across shared objects.",
+            ),
+            (
+                "Leaner Containers",
+                "One Rust binary replaces multiple Python workers, unlocking CPU-focused node shapes with far less idle RAM.",
+            ),
+            (
+                "Use Both Intentionally",
+                "Keep Python for rapid ML experimentation, notebooks, and training pipelines — move hot online serving loops to Rust when latency or compute cost starts compounding.",
+            ),
+        ]),
+    ],
+},
 BlogPost {
     slug: "rust-never-type-stabilized",
     date: "Nov 2026",
