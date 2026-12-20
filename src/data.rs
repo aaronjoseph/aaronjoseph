@@ -853,7 +853,7 @@ BlogPost {
     date: "Dec 2026",
     year: "2026",
     topic: "Search & Rust Systems",
-    read_time: "6 min read",
+    read_time: "9 min read",
     title: "Why Python Is Slower Than Rust (Visualized)",
     subtitle: "An interactive look under the hood — comparing interpreted dynamic lookups, pointer-chasing heap objects, and the GIL against native LLVM machine code, flat memory layouts, and fearless concurrency.",
     tags: &[
@@ -866,10 +866,10 @@ BlogPost {
     ],
     blocks: &[
         ArticleBlock::Paragraph(
-            "Everyone knows Rust is faster than Python — usually by an order of magnitude or two on CPU-bound code. What's less obvious until you build high-throughput services in both languages is *where* that gap actually comes from. It's rarely one magic trick; it's a stack of small runtime taxes that Python pays on every single line of code, and Rust pushes out to compile time.",
+            "Everyone knows Rust is faster than Python — usually by an order of magnitude or two on CPU-bound code. Yet most explanations stop at a slogan like 'compiled beats interpreted' and leave it there. When you actually run high-throughput services in both languages, the gap feels much more mechanical and concrete. It is rarely one magic optimization; it is a stack of tiny runtime taxes that Python pays on every line, every object allocation, and every worker process — taxes that Rust pushes all the way out to compile time.",
         ),
         ArticleBlock::Paragraph(
-            "Inspired by the crisp interactive diagrams in [PlanetScale's Go vs. Rust](https://planetscale.com/blog/go-vs-rust), below are two live SVG visuals walking through the exact work your CPU and memory controller do in Python versus Rust.",
+            "Inspired by the crisp interactive diagrams in [PlanetScale's Go vs. Rust](https://planetscale.com/blog/go-vs-rust), below are two live SVG visuals walking through the real work your CPU and memory controller perform for the exact same task in Python versus Rust, followed by the architecture trade-offs that actually matter when you run them in production.",
         ),
         ArticleBlock::FieldNotes {
             stamp: "Python vs. Rust Field Notes",
@@ -916,10 +916,13 @@ BlogPost {
         },
         ArticleBlock::Heading("1. Every Line Pays a Lookup Tax: `user.age + 1`"),
         ArticleBlock::Paragraph(
-            "Take an innocent expression like `user.age + 1`. Because Python is dynamically typed and interpreted, variables don't carry fixed layouts or compile-time guarantees. Every time that line executes, the interpreter has to look up `age` on the object, inspect the runtime types on both sides of `+`, unbox the underlying integers, perform the addition, and allocate/box the result back into a heap object.",
+            "Take an innocent expression like `user.age + 1`. In your head, that looks like one tiny unit of work: read a number and add one. Because Python is dynamically typed and preserves full runtime flexibility — attributes can be added, deleted, monkey-patched, or overridden by properties at any moment — the interpreter cannot assume `user` always has the same memory shape or that `age` is always an integer.",
         ),
         ArticleBlock::Paragraph(
-            "In Rust, the compiler already knows `user` is a struct, `age` sits at a fixed byte offset, and `+` is a single native integer addition instruction. Watch how many operations finish in the exact same time window:",
+            "Every time that line executes, Python's bytecode loop has to fetch and decode the next instruction, resolve `age` on the object (checking class descriptors and instance storage, even with modern adaptive inline caches speeding up common cases), inspect the runtime types on both sides of `+`, unbox the underlying integer payloads, perform the addition, and then allocate or fetch a boxed integer object on the heap while updating reference counts. In a tight loop over thousands of items, all that bookkeeping dwarfs the addition itself.",
+        ),
+        ArticleBlock::Paragraph(
+            "In Rust, every bit of that discovery happens once when you compile. The compiler already knows `user` is a `User` struct, `age` sits at a fixed byte offset, and `+` is plain integer addition — so LLVM emits roughly a single load and `add` instruction with zero heap allocations and zero dispatch loop. Watch how many operations finish in the exact same time window:",
         ),
         ArticleBlock::CpuExecutionRaceSketch,
         ArticleBlock::Code {
@@ -928,15 +931,18 @@ BlogPost {
         },
         ArticleBlock::Heading("2. Pointer Chasing vs. Flat Contiguous Memory"),
         ArticleBlock::Paragraph(
-            "Even if you ignore interpreter dispatch overhead, Python and Rust arrange data completely differently in RAM. A Python `list` of user objects does not store the objects next to each other — it stores an array of pointers scattered across the heap. Each integer or struct carries metadata (reference count, type pointer, and dictionary/slot header).",
+            "Even if you magically erased all bytecode dispatch overhead, Python and Rust still arrange data completely differently in RAM — and on modern hardware, memory access patterns often matter more than raw instruction counts. A Python `list` of user objects does not pack those objects side by side. It stores an array of pointers whose targets live wherever the allocator happened to place them on the heap. Worse, every single value carries header metadata: a reference count, a type pointer, and object dictionary or slot overhead just to represent a tiny integer.",
         ),
         ArticleBlock::Paragraph(
-            "Modern CPUs don't fetch single bytes from RAM; they pull **cache lines** (typically 64 bytes at a time). When Rust iterates over a `Vec<User>`, neighboring structs arrive already warm in L1 cache. When Python walks a list of objects, every hop risks chasing a cold memory address:",
+            "Modern CPUs never fetch a single byte from main memory at a time; they pull fixed-width cache lines (typically 64 bytes) into fast L1 cache. When Rust iterates over a `Vec<User>`, neighboring structs sit right next to each other in memory, so fetching the first user brings the next several along for free, and the CPU's hardware prefetcher predicts the linear stride effortlessly. When Python walks a list of objects, every hop can jump to a cold address on a different cache line or memory page, leaving the CPU sitting idle waiting on RAM. That difference compounds dramatically as soon as your working set outgrows L1/L2 cache.",
         ),
         ArticleBlock::MemoryLayoutRaceSketch,
         ArticleBlock::Heading("3. Compile-Time Work vs. Runtime Work"),
         ArticleBlock::Paragraph(
-            "Rust trades slower builds for dramatically faster execution. Before a Rust binary ever runs, `rustc` checks types, lifetimes, and ownership rules, then hands optimized IR to LLVM for inlining, dead-code elimination, bounds-check removal, and loop vectorization (`opt-level = 3`, Fat LTO). Python skips that whole upfront phase — which is why editing a script feels instant, but running tight loops in production costs far more CPU.",
+            "It helps to think of Python and Rust not as 'bad vs. good', but as choosing completely different moments to pay the complexity bill. Python refuses to make you wait for a compiler or satisfy a borrow checker: you edit a file, run it, and iterate in seconds. That freedom is why Python dominates prototyping, notebooks, and data exploration. The catch is that production traffic pays the runtime flexibility bill forever, on every request.",
+        ),
+        ArticleBlock::Paragraph(
+            "Rust flips that bargain. You pay slower builds up front in exchange for dramatically cheaper execution later. Before a Rust binary ever serves a request, `rustc` verifies types, traits, lifetimes, and ownership rules, monomorphizes generic code into specialized layouts, and hands clean intermediate representation to LLVM. Release builds (`opt-level = 3`, Fat LTO) then run deep optimizations — inlining across crate boundaries, eliminating dead branches and redundant bounds checks, and auto-vectorizing tight loops into SIMD instructions. You wait once in CI so every production pod stops rediscovering the same facts millions of times a day.",
         ),
         ArticleBlock::Code {
             lang: "shellsession",
@@ -944,7 +950,10 @@ BlogPost {
         },
         ArticleBlock::Heading("4. Why Memory & Concurrency Multiply the Gap"),
         ArticleBlock::Paragraph(
-            "When teams scale a Python API across CPU cores, the GIL pushes them toward spawning multiple worker processes. Each worker duplicates the interpreter, imported libraries, and warmed caches in RAM. In Rust, one multithreaded process shares read-only state safely across every core with zero garbage collector pauses and a fraction of the memory footprint:",
+            "In real backend services, raw single-threaded speed is only half the story. The other half hits your cloud bill through concurrency and memory. Even with `async`/`await` frameworks like FastAPI, the Global Interpreter Lock (GIL) prevents multiple threads in one process from running Python bytecode on multiple CPU cores at the same time. The moment request handlers do non-trivial CPU work — parsing large payloads, ranking candidates, running custom transforms — async I/O starts queuing behind whatever thread currently holds the GIL.",
+        ),
+        ArticleBlock::Paragraph(
+            "The standard workaround is running multiple worker processes per container. That restores multi-core throughput, but at a steep memory tax: every worker duplicates the Python interpreter, imported libraries, model metadata, and pod-local caches in RAM. In Rust, a single multithreaded process shares read-only state safely across every core through `Arc<T>`, frees memory deterministically via RAII drops instead of periodic tracing GC pauses, and needs zero inter-process copying to share caches. In practice, that is why teams frequently see larger savings in RAM and container count than even in median latency.",
         ),
         ArticleBlock::Bullets(&[
             (
@@ -971,7 +980,7 @@ BlogPost {
     date: "Nov 2026",
     year: "2026",
     topic: "Rust Language",
-    read_time: "5 min read",
+    read_time: "7 min read",
     title: "Rust's Never Type (!) Is Finally Stable",
     subtitle: "A practical look at Rust 1.100's stabilization of the ! primitive — uninhabited types, seamless control-flow coercions, replacing Infallible in Result<T, !>, and trait impls on &!.",
     tags: &[
@@ -983,7 +992,7 @@ BlogPost {
     ],
     blocks: &[
         ArticleBlock::Paragraph(
-            "After nearly a decade of RFCs and edge-case design work, Rust 1.100 finally stabilized the `never` primitive type (`!`). Credit to [Rares Asaftei's write-up](https://asaft.dev/blog/never-type-stable/) for the inspiration to pull together my own notes on why this tiny one-character type makes everyday Rust cleaner.",
+            "After nearly a decade of RFCs, compiler experiments, and subtle fallback edge cases, Rust 1.100 finally stabilized the `never` primitive type (`!`). People sometimes assume stabilizing a single punctuation mark should have been trivial — yet getting `!` right required untangling how type inference chooses defaults when a diverging expression leaves a generic type parameter unconstrained, so existing crates wouldn't silently break trait resolution. Credit to [Rares Asaftei's write-up](https://asaft.dev/blog/never-type-stable/) for the inspiration to pull together my own notes on why this tiny type makes everyday Rust cleaner.",
         ),
         ArticleBlock::Paragraph(
             "If you want to try the examples locally, make sure you are on the latest stable toolchain:",
@@ -1030,10 +1039,13 @@ BlogPost {
         },
         ArticleBlock::Heading("1. What is the `never` type?"),
         ArticleBlock::Paragraph(
-            "In type theory terms, `!` is Rust's bottom (uninhabited) type — a type with zero valid runtime values. According to [the never type documentation](https://doc.rust-lang.org/std/primitive.never.html), any expression that diverges instead of producing a value — such as `panic!()`, `return`, `continue`, `break`, or an infinite `loop {}` — has type `!`.",
+            "A clean mental model is to count how many distinct runtime values each type can hold. The unit type `()` has exactly one value, `bool` has two, `u8` has 256, and `!` — Rust's bottom (uninhabited) type — has zero. You can name it in a signature, put it inside a `Result<T, !>`, or reason about it in the compiler, but no valid expression can ever hand back an instance of `!`.",
         ),
         ArticleBlock::Paragraph(
-            "Because no value of `!` can ever exist, `!` coerces implicitly to every other type `T`. That rule is why mixed control flow inside `match` arms type-checks cleanly without dummy return values:",
+            "According to [the never type documentation](https://doc.rust-lang.org/std/primitive.never.html), any expression that diverges instead of producing a normal value — such as `panic!()`, `return`, `continue`, `break`, or an infinite `loop {}` — has type `!`. That lets functions state an ironclad promise directly in their signature: 'if this returns normally, something impossible just happened.'",
+        ),
+        ArticleBlock::Paragraph(
+            "Because no value of `!` can ever exist, `!` coerces implicitly to every other type `T`. In logic this is the principle of explosion: once a branch is guaranteed never to finish, pretending it yields a `u16`, a `String`, or a custom struct is completely sound. That exact rule is why mixed control flow inside `match` arms type-checks cleanly without inventing dummy placeholder return values:",
         ),
         ArticleBlock::Code {
             lang: "rust",
@@ -1041,7 +1053,10 @@ BlogPost {
         },
         ArticleBlock::Heading("2. Infallible APIs & `Result<T, !>`"),
         ArticleBlock::Paragraph(
-            "Before `!` reached stable, libraries used [std::convert::Infallible](https://doc.rust-lang.org/std/convert/enum.Infallible.html) — an empty `enum` — whenever a trait asked for an error type that could never occur. With `!` stabilized, `std::convert::Infallible` becomes a type alias (`pub type Infallible = !;`) while new code can write `!` directly:",
+            "Before `!` reached stable, generic Rust APIs still needed a way to satisfy associated error types when an operation could never fail — think parsing a string into a plain wrapper type with `FromStr`, or implementing `TryFrom` for a lossless widening conversion. The standard library filled that gap with [std::convert::Infallible](https://doc.rust-lang.org/std/convert/enum.Infallible.html), an empty `enum` with zero variants.",
+        ),
+        ArticleBlock::Paragraph(
+            "It worked conceptually, yet it remained a second-class citizen: unlike `!`, `Infallible` didn't carry built-in coercion powers, and splitting the ecosystem between `Infallible` and nightly `!` caused awkward friction in generic bounds. With `!` stabilized, `std::convert::Infallible` becomes a simple alias (`pub type Infallible = !;`). Existing libraries keep compiling untouched, while new code can express non-failing contracts directly with `Result<T, !>` and let callers prove at compile time that the `Err` branch cannot happen:",
         ),
         ArticleBlock::Code {
             lang: "rust",
@@ -1049,13 +1064,22 @@ BlogPost {
         },
         ArticleBlock::Heading("3. Traits on `!` and `self: &!`"),
         ArticleBlock::Paragraph(
-            "One surprising nuance of an uninhabited type is implementing methods or traits that take `&self` (`self: &!`). At first glance, dereferencing `&!` looks dangerous because it implies producing a `!` value. In reality, it is completely sound: because no valid `!` exists in safe Rust, an `&!` reference cannot be constructed in reachable code either — so the body is statically unreachable:",
+            "One surprising corner that catches almost every experienced Rust engineer off guard is implementing methods or traits for `!` whose methods take `&self` (meaning `self: &!`). At first glance, dereferencing `&!` looks terrifying — surely `*self` tries to conjure an impossible value out of thin air?",
+        ),
+        ArticleBlock::Paragraph(
+            "The trick is realizing that in safe Rust, constructing an `&!` reference is just as impossible as constructing a `!` value. You can only borrow something that already exists in memory, so any call to `describe(&never_val)` is statically unreachable too. Inside `match *self {}`, zero match arms satisfy exhaustiveness because the compiler proves execution can never arrive there. (By contrast, fabricating an `&!` with `unsafe` pointer casting is instant undefined behavior — the soundness guarantee holds strictly for valid references.)",
+        ),
+        ArticleBlock::Paragraph(
+            "Having standard trait impls on `!` makes generic combinators, error formatters, and macro-generated wrappers much cleaner: you no longer have to exclude `!` or write special-case adapters whenever a generic parameter happens to be instantiated as 'cannot fail':",
         ),
         ArticleBlock::Code {
             lang: "rust",
             code: "trait Describe {\n    fn describe(&self) -> &'static str;\n}\n\nimpl Describe for ! {\n    fn describe(&self) -> &'static str {\n        match *self {} // zero arms needed — statically unreachable\n    }\n}",
         },
         ArticleBlock::Heading("4. Why It Matters in Practice"),
+        ArticleBlock::Paragraph(
+            "You don't need to launch a repo-wide refactor replacing every `Infallible` tomorrow — because `pub type Infallible = !;`, both names refer to the exact same type under the hood. Where `!` shines immediately is in new public signatures, generic trait impls that bridge infallible and fallible adapters, and refactoring away `unreachable!()` panics that only existed because the compiler couldn't previously see that an error variant was uninhabited.",
+        ),
         ArticleBlock::Bullets(&[
             (
                 "Self-Documenting Signatures",
@@ -1081,7 +1105,7 @@ BlogPost {
     date: "Oct 2026",
     year: "2026",
     topic: "Search & Rust Systems",
-    read_time: "6 min read",
+    read_time: "10 min read",
     title: "Migrating Semantic Search from FastAPI to Rust (Axum)",
     subtitle: "A practical walkthrough of how to migrate a live Python semantic search stack to a hexagonal Rust monolith — covering vertical-slice porting, bulkhead connection pools, async-safe inference, and safe production cutover.",
     tags: &[
@@ -1096,10 +1120,10 @@ BlogPost {
     ],
     blocks: &[
         ArticleBlock::Paragraph(
-            "FastAPI is a great way to get a semantic search and ranking pipeline into production quickly. Over time, though, high-concurrency workloads start exposing the hidden cost of a Python microservice stack: multi-worker memory overhead, repeated JSON serialization between internal services, and unpredictable tail latency when CPU-bound scoring competes with async I/O.",
+            "FastAPI is genuinely great for getting a semantic search and ranking pipeline into production quickly. You get clean Pydantic validation, approachable async syntax, and direct access to the Python ML ecosystem. Day-two scale, though, exposes the quiet compounding tax of running a multi-stage pipeline as separate Python microservices: duplicated interpreter memory across worker processes, repeated JSON serialization between internal stages, GIL contention when CPU scoring overlaps I/O, and fragile tail latency during traffic spikes.",
         ),
         ArticleBlock::Paragraph(
-            "When we set out to migrate a live semantic search system from FastAPI to Rust (Axum), the hardest part was never Rust syntax — it was changing the architecture in flight without breaking behavioral parity or disrupting production traffic. Before touching application code, evaluating ARM-based cloud VMs such as [Google Cloud Titanium](https://cloud.google.com/titanium) bought immediate latency headroom on Python. Below is the high-level walkthrough of how the Rust migration itself took place.",
+            "When we set out to migrate a live semantic search system from FastAPI to Rust (Axum), the hardest part was never Rust syntax or lifetimes — it was changing the architecture in flight while keeping ranking parity intact and serving live traffic without drama. One lesson learned early: before rewriting a single endpoint, evaluate newer ARM-based cloud VMs such as [Google Cloud Titanium](https://cloud.google.com/titanium). Moving the existing Python stack onto better hardware bought immediate latency headroom and breathing room to design the Rust migration thoughtfully instead of rushing under fire.",
         ),
         ArticleBlock::FieldNotes {
             stamp: "Architecture Field Notes",
@@ -1153,18 +1177,21 @@ BlogPost {
         },
         ArticleBlock::Heading("1. Don't Transliterate — Port in Vertical Slices"),
         ArticleBlock::Paragraph(
-            "The easiest trap in a Python-to-Rust migration is trying to translate files one by one. Python codebases naturally lean on dynamic dictionaries, shared mutable helpers, and loose implicit contracts; porting those idioms literally into Rust creates painful borrow-checker friction without delivering cleaner architecture.",
+            "The fastest way to make a Python-to-Rust migration miserable is translating files one by one. Python codebases naturally lean on loosely typed dictionaries passed across helpers, implicit defaults, and shared mutable objects. If you mirror those patterns literally in Rust, you end up wrapping everything in `Arc<Mutex<HashMap<String, Value>>>` — fighting the borrow checker every afternoon while giving up the compile-time guarantees that made Rust worth adopting in the first place.",
         ),
         ArticleBlock::Paragraph(
-            "Instead, we migrated by vertical slice: pick one stage or request path, model its inputs and outputs with explicit domain types, wire it through real production adapters (no long-lived placeholder stubs), and prove behavioral equivalence against the existing FastAPI service before moving to the next slice.",
+            "Instead, we migrated in vertical slices. For each slice, take one coherent stage or request path, lock down its observable input/output contract, model the data with strict domain structs and typed errors, and wire it straight through real production adapters rather than long-lived stubs. Once that slice passes parity checks against the FastAPI baseline — including edge cases like empty results, timeouts, and missing metadata — you move on to the next slice. That keeps momentum visible, catches contract mismatches early, and ensures the Rust codebase reads like idiomatic Rust from day one.",
         ),
         ArticleBlock::Heading("2. Collapsing Microservices into a Hexagonal Monolith"),
         ArticleBlock::Paragraph(
-            "In a multi-stage search pipeline — query understanding, multi-tier retrieval, metadata hydration, and learning-to-rank reranking — splitting every stage into its own Python microservice means paying network latency and JSON encode/decode overhead on every hop. Collapsing those stages into one Rust/Axum binary lets them pass typed structs in memory.",
+            "Many search teams split query understanding, multi-tier retrieval, metadata hydration, and learning-to-rank reranking into separate microservices so teams can reason about each stage independently. In Python, that organizational clarity comes with a steep runtime bill: every stage hop adds network round-trip latency, service-mesh proxy overhead, repeated auth checks, JSON encoding/decoding, and multi-repo deployment coordination. When we moved to Rust, we didn't want three slightly faster microservices still chatting over HTTP — we wanted one modular binary where stages pass typed structs directly in memory.",
+        ),
+        ArticleBlock::Paragraph(
+            "Follow a single request moving through the architecture below: it enters through the thin `api` layer, runs orchestration inside `domain`, fans out concurrently across isolated bulkhead pools inside `infra` (recall, metadata, LTR scoring, and rerank cache), and returns inward with zero internal HTTP hops:",
         ),
         ArticleBlock::HexagonalSketch,
         ArticleBlock::Paragraph(
-            "To keep a single binary modular as the codebase grows, we leaned on Cargo workspace boundaries so compile-time dependencies only ever flow inward (`api` → `domain` ← `infra`):",
+            "The classic fear with a monolith is accidental coupling — six months later, a deadline tempts someone into importing a Redis client directly inside ranking logic. Hexagonal architecture backed by Cargo workspace crates prevents that drift at compile time because dependencies only ever flow inward (`api` → `domain` ← `infra`):",
         ),
         ArticleBlock::Bullets(&[
             (
@@ -1223,7 +1250,10 @@ BlogPost {
         },
         ArticleBlock::Heading("3. Isolating Workloads with Bulkheads & Async-Safe Inference"),
         ArticleBlock::Paragraph(
-            "Rewriting in Rust does not automatically eliminate tail latency if unrelated I/O and CPU workloads contend for the same resources. Two practical concurrency patterns mattered more than almost any micro-optimization:",
+            "One of the sneakiest mistakes teams make after rewriting in Rust is assuming the language itself cures tail latency. It doesn't — if unrelated workloads share the same connection pool, queue, or executor thread, a slow neighbor will stall fast lookups just as reliably in Rust as it did in Python.",
+        ),
+        ArticleBlock::Paragraph(
+            "Consider a multiplexed async cache or client connection. It is great at keeping socket counts low, until a single heavyweight batch metadata fetch saturates the pipe and head-of-line-blocks tiny, latency-sensitive ranking lookups sitting behind it. Giving each logical dependency its own dedicated bulkhead pool creates clear blast-radius walls: a spike or stall in one downstream service slows down only that branch while the rest of the pipeline keeps draining cleanly.",
         ),
         ArticleBlock::FieldNotes {
             stamp: "Concurrency & Isolation Notes",
@@ -1258,14 +1288,17 @@ BlogPost {
         },
         ArticleBlock::Heading("4. Replacing Hot-Path DataFrames with Native Structs & LTO"),
         ArticleBlock::Paragraph(
-            "DataFrame libraries shine in offline batch pipelines where you transform millions of rows at once. Inside an online search request, however, you are usually scoring a compact candidate cohort. Constructing DataFrame schemas, allocating columnar buffers, and crossing FFI boundaries per request adds avoidable overhead.",
+            "DataFrame libraries are unbeatable in offline analytics and batch training, where you transform millions of rows in one vectorized pass and schema setup costs disappear into noise. Online search serving is the exact opposite shape: each request typically touches a compact candidate cohort under heavy concurrency. Spinning up DataFrame schemas, allocating columnar buffers, looking up string column names, and crossing FFI boundaries on every query easily wastes more CPU than the actual ranking math.",
         ),
         ArticleBlock::Paragraph(
-            "Modeling candidates, features, scores, and grouped results directly as typed Rust structs, borrowed slices, and zero-cost iterators keeps hot data contiguous and cache-friendly while cutting allocator churn. Pairing that data model with an aggressive release profile — full optimization across dependencies, Fat LTO, and a single codegen unit — allows LLVM to inline cleanly across hexagonal crate boundaries and emit lean ARM machine code.",
+            "Modeling candidates, features, scores, and grouped results directly as typed Rust structs, borrowed slices, and single-pass iterators flips that cost curve. Hot data stays packed contiguously in cache lines, allocator churn drops sharply, and missing-field bugs turn into compile errors instead of runtime surprises. Pairing that data model with an aggressive release profile (`opt-level = 3`, `lto = \"fat\"`, `codegen-units = 1`) lets LLVM inline right across hexagonal crate boundaries and emit lean ARM machine code.",
         ),
         ArticleBlock::Heading("5. Parity Verification & Cold-Start Safety"),
         ArticleBlock::Paragraph(
-            "Before shifting production traffic onto the new binary, focus on two operational safeguards — proving behavioral equivalence against the FastAPI baseline and keeping rapid scale-outs crash-free:",
+            "Rewrites rarely fail on average happy-path requests; they fail on weird edge cases and sudden autoscaling surges. Before shifting production traffic onto the new binary, invest in two unglamorous safeguards: proving deep behavioral equivalence against the FastAPI baseline, and verifying that pods boot cleanly when dozens scale up at once.",
+        ),
+        ArticleBlock::Paragraph(
+            "Checking HTTP 200 status codes tells you almost nothing about search quality. Our automated parity comparator replayed curated query sets side by side against both services, diffing ranked item order, tie-breaking, missing-attribute defaults, response envelopes, and structured stage logs. Meanwhile, on the operations side, we noticed that rapid scale-outs can crash-loop fast-starting Rust binaries if they reach out to the network before the service-mesh proxy or cloud metadata server finishes initializing. Adding a bounded startup readiness wait costs a moment on cold boot and completely eliminates surge-induced restart storms.",
         ),
         ArticleBlock::Code {
             lang: "shellsession",
@@ -1283,10 +1316,10 @@ BlogPost {
         ]),
         ArticleBlock::Heading("6. Right-Sizing GKE Compute & Node Capacity"),
         ArticleBlock::Paragraph(
-            "One of the most overlooked savings after moving from Python to Rust happens in your Kubernetes node pools. Multi-worker Python services usually force you onto `standard` or `highmem` machines just to keep worker processes from OOM-killing. A compiled Rust binary flips that equation completely: CPU becomes the primary constraint while memory usage drops to a fraction of what it used to be.",
+            "One of the most overlooked wins after moving from Python to Rust doesn't live in `src/` at all — it lives in your Kubernetes node pools. Multi-worker Python deployments routinely force teams onto `standard` or `highmem` machine shapes just to stop worker processes from OOM-killing under peak load. A compiled Rust binary flips that resource ratio completely: CPU becomes the binding constraint while memory usage collapses to a small fraction of what Python needed.",
         ),
         ArticleBlock::Paragraph(
-            "If you run on GKE, revisit both your machine shape and your per-node size using the [GCP general-purpose pricing](https://cloud.google.com/products/compute/pricing/general-purpose) tiers. Across `highcpu`, `standard`, and `highmem`, `highcpu` is the cheapest tier — for the exact same amount of vCPU compute, choosing `highcpu` over `standard` saves roughly 15% right out of the gate, simply because you stop paying for gigabytes of RAM your Rust pods never touch. Just as important: right-size the node capacity itself so smaller nodes scale in finer increments and avoid stranding idle capacity off-peak.",
+            "If you leave those lean Rust pods sitting on `standard` nodes, you keep paying for gigabytes of idle RAM every hour. Using the [GCP general-purpose pricing](https://cloud.google.com/products/compute/pricing/general-purpose) tiers as a guide, `highcpu` (~2 GB/vCPU) is the cheapest tier among `highcpu`, `standard` (~4 GB/vCPU), and `highmem`. For the exact same amount of vCPU compute, switching from `standard` to `highcpu` saves roughly 15% immediately with zero application changes. Just as important, avoid oversized nodes when your pods are small: right-sized smaller nodes bin-pack more cleanly, reduce stranded idle capacity overnight, give Cluster Autoscaler finer scale-down steps, and shrink the blast radius of every node upgrade.",
         ),
         ArticleBlock::FieldNotes {
             stamp: "GKE Cost & Right-Sizing Notes",
@@ -1350,7 +1383,7 @@ BlogPost {
     date: "Sep 2026",
     year: "2026",
     topic: "Performance & Reliability",
-    read_time: "5 min read",
+    read_time: "8 min read",
     title: "Taming GPU Reranker Tail-Latency Spikes with Async Write-Back Caching",
     subtitle: "How overlapping cache reads with retrieval, content-hash freshness checks, bounded async write-back, and leaner logging eliminate multi-second GPU tail spikes without sacrificing freshness.",
     tags: &[
@@ -1363,10 +1396,10 @@ BlogPost {
     ],
     blocks: &[
         ArticleBlock::Paragraph(
-            "Cross-encoder and relevance reranking models running on GPUs deliver a huge leap in search quality, but they behave very differently from CPU services under burst traffic. Even when median latency looks completely healthy, a sudden wave of high-fan-out queries can saturate GPU queues and trigger dramatic multi-second tail-latency spikes.",
+            "Cross-encoder and relevance reranking models running on GPUs deliver a huge leap in search quality because they jointly attend to the query and each candidate document. The catch is that GPUs exhibit very different queuing behavior from stateless CPU services. On a CPU API, extra load degrades latency roughly linearly until cores saturate. On a GPU reranker, median latency can look totally calm right up until a sudden burst of high-fan-out queries pushes arrival rate past batch capacity — and then queuing delay spikes abruptly, sending tail latency into multi-second territory.",
         ),
         ArticleBlock::Paragraph(
-            "Throw verbose per-request payload logging and synchronous cache writes on top of that, and the slow path starts compounding itself. Below is the caching and resilience pattern we used to cut GPU reranker tail latency by an order of magnitude while keeping results fresh and responses non-blocking.",
+            "Stack naive synchronous cache writes and verbose per-request payload logging on top of that, and the slow path begins amplifying itself right when concurrency peaks. Below is the caching and resilience design we built to keep GPU reranker tail latency flat by an order of magnitude while guaranteeing fresh scores and ensuring the cache itself can never become a new outage source.",
         ),
         ArticleBlock::FieldNotes {
             stamp: "Architecture Field Notes",
@@ -1417,18 +1450,18 @@ BlogPost {
         },
         ArticleBlock::Heading("1. Overlap Cache Reads with Retrieval"),
         ArticleBlock::Paragraph(
-            "A naive cache wrapper sits right in front of the GPU client: wait for retrieval to finish, build the full candidate list, check Redis, and then score misses. That adds an extra serial network round-trip to every single request — even when the cache is cold.",
+            "A naive cache wrapper sits right in front of the GPU client: wait for retrieval to finish, hydrate candidate metadata, check Redis, and then forward the misses to the model. That looks clean in a diagram, yet it bolts an extra serial network round-trip onto every single request — making cold misses noticeably slower than they were before you added a cache.",
         ),
         ArticleBlock::Paragraph(
-            "Instead, kick off the cache lookup as soon as the normalized query is available so it executes concurrently alongside candidate retrieval and metadata hydration. By the time candidates are ready for reranking, the cached relevance map is already sitting in memory waiting to be joined.",
+            "Instead, treat the normalized query itself as enough information to begin reading early. As soon as query parsing finishes, fire the Redis lookup concurrently alongside candidate retrieval and metadata hydration. By the time candidates arrive at the reranking stage, the cached relevance map is usually already sitting in memory waiting to be joined — hiding the cache lookup latency completely. Pair that early read with a tight timeout and fail-open fallback so a slow cache never delays a request longer than calling the GPU directly. Watch how hits bypass the GPU lane while misses return immediately and flush asynchronously:",
         ),
         ArticleBlock::AsyncCacheSketch,
         ArticleBlock::Heading("2. Score Only Stale or Missing Items with Content Hashing"),
         ArticleBlock::Paragraph(
-            "Catalog items change over time — titles, attributes, and specs get updated — so blindly serving cached relevance scores until a long TTL expires risks serving stale rankings. Conversely, setting tiny TTLs destroys hit rates and sends redundant traffic back to the GPU.",
+            "Caching relevance scores runs straight into a classic freshness dilemma. Catalog items constantly change — titles get edited, specs get corrected, attributes shift. Setting a long blind TTL keeps hit rates high, but risks showing stale relevance rankings hours or days after an update. Setting a short TTL fixes staleness, yet constantly evicts unchanged items and sends pointless duplicate work straight back to the GPU queue.",
         ),
         ArticleBlock::Paragraph(
-            "We solved this by storing a compact 64-bit content hash (XXH3) alongside each cached score and evaluating every candidate through a deterministic lookup ladder:",
+            "Storing a compact 64-bit content hash (`XXH3`) alongside each cached score breaks that trade-off cleanly. Computing `XXH3` over a candidate's normalized text and key attributes takes negligible CPU compared to a GPU forward pass, and lets every candidate flow through a deterministic four-step lookup ladder. One subtle detail worth remembering: include a model version identifier in the Redis key prefix so deploying a newly trained reranker never mixes old and new score distributions.",
         ),
         ArticleBlock::Bullets(&[
             (
@@ -1450,7 +1483,10 @@ BlogPost {
         ]),
         ArticleBlock::Heading("3. Push Writes Off the Critical Path with Backpressure"),
         ArticleBlock::Paragraph(
-            "Once the GPU finishes scoring the misses, the user should never have to wait for Redis to persist those new entries. Hand the freshly computed `(item, hash, score)` tuples to a bounded in-memory channel and return the response immediately while a background task batches pipelined `HSET` and jittered `EXPIRE NX` commands:",
+            "Once the GPU finishes scoring the misses, the user waiting on search results gains nothing from blocking while Redis persists those fresh scores. Worse, during a sudden traffic burst of unseen queries, inline writes hammer Redis right when the service is already at peak load — turning transient spikes into double bottlenecks.",
+        ),
+        ArticleBlock::Paragraph(
+            "Handing freshly computed `(item, hash, score)` tuples into a bounded in-memory channel lets the request return immediately while a dedicated background task coalesces updates into pipelined `HSET` batches. Using a bounded channel with a drop-newest policy is deliberate: if Redis stalls or disconnects, dropping a few cache writes keeps pod memory flat instead of growing an unbounded backlog until the container OOM-kills. Inside the cache itself, two additional safeguards keep behavior calm over days of operation: jittered whole-day `EXPIRE NX` to prevent synchronized expiration cliffs, and a memory watermark circuit breaker with hysteresis so writes pause gracefully before eviction storms hit and don't flap rapidly around a single threshold.",
         ),
         ArticleBlock::Code {
             lang: "shellsession",
@@ -1488,10 +1524,10 @@ BlogPost {
         },
         ArticleBlock::Heading("4. Trim Logging Overhead & Ship Safely"),
         ArticleBlock::Paragraph(
-            "One of the most surprising contributors to tail latency was not the model itself, but hot-path logging. Serializing large candidate lists and full model request/response payloads at `INFO` level burns CPU, bloats log pipelines, and adds jitter right when concurrency peaks.",
+            "One of the most surprising contributors to tail latency had nothing to do with the GPU or Redis at all — it was hot-path logging. Serializing large candidate lists and full model request/response payloads to structured JSON at `INFO` level quietly burns CPU, allocates temporary strings, saturates stdout buffers, and injects jitter right when traffic peaks.",
         ),
         ArticleBlock::Paragraph(
-            "Moving verbose payload logs behind debug guards — while keeping lightweight structured counters for hit ratio, miss batch size, and fallback rate — immediately removed hidden serialization drag. Combined with independent read/write feature gates, we could warm the cache silently in write-only mode, verify hit rates and memory headroom, and then enable cache reads gradually with zero risk to live search quality.",
+            "Moving verbose payload logs behind debug guards — while keeping lightweight structured counters for hit ratio, hash-staleness rate, miss batch size, dropped writes, and fallback count — immediately stripped away that hidden serialization drag. Finally, separating runtime feature gates for cache reads and cache writes made rollout boring in the best way: we turned on writes first in dark mode to observe memory growth and simulated hit ratio, confirmed Redis headroom under peak traffic, and then ramped cache reads gradually with zero risk to live search relevance.",
         ),
     ],
 },
@@ -1500,7 +1536,7 @@ BlogPost {
     date: "Aug 2026",
     year: "2026",
     topic: "Search & Rust Systems",
-    read_time: "5 min read",
+    read_time: "8 min read",
     title: "Low-Latency Learning to Rank with ONNX Runtime",
     subtitle: "Moving gradient-boosted Learning-to-Rank inference off Python runtimes into a CPU-pinned ONNX session pool with flat feature tensors, non-blocking Tokio scheduling, and multi-branch A/B support.",
     tags: &[
@@ -1513,10 +1549,10 @@ BlogPost {
     ],
     blocks: &[
         ArticleBlock::Paragraph(
-            "Training a gradient-boosted Learning-to-Rank (LTR) model in Python is comfortable and fast, especially with modern columnar engines. Serving that same model inside a high-concurrency search path, however, often exposes subtle runtime bottlenecks: GIL contention, per-request DataFrame construction overhead, and unpredictable garbage-collection pauses.",
+            "Training a gradient-boosted Learning-to-Rank (LTR) model in Python is wonderfully productive: notebooks, fast columnar libraries, and battle-tested boosting frameworks let ML teams iterate quickly. Serving that exact same model inside a high-concurrency online search path is a completely different game. At real request rates, GIL contention, per-request DataFrame construction, dynamic memory churn, and GC pauses quietly erode the latency budget long before the trees themselves finish evaluating.",
         ),
         ArticleBlock::Paragraph(
-            "Exporting the trained tree ensemble to ONNX Runtime unlocks a massive speedup — roughly 3× faster inference with a fraction of the memory footprint — but only if you wire the runtime carefully into an async server. Here are the serving patterns that turned ONNX LTR into a rock-solid, low-jitter ranking stage.",
+            "Exporting the trained ensemble to ONNX Runtime unlocks a big speedup — roughly 3× faster scoring with a fraction of the memory footprint — but simply swapping runtimes does not guarantee calm tail latency. Without careful concurrency scheduling and flat memory packing, an async server can actually feel worse under bursts than a synchronous baseline. Below are the patterns that turned ONNX LTR into a predictable, low-jitter ranking stage.",
         ),
         ArticleBlock::FieldNotes {
             stamp: "Architecture Field Notes",
@@ -1567,15 +1603,18 @@ BlogPost {
         },
         ArticleBlock::Heading("1. Why a Single `Mutex<Session>` Breaks Async Servers"),
         ArticleBlock::Paragraph(
-            "The first working prototype of ONNX in an async Rust server usually wraps a single `Session` inside a mutex and calls `run()` directly inside the async request handler. Under light local tests, it looks blazingly fast. Under real production concurrency, tail latency collapses.",
+            "Almost everyone writes the first working prototype of ONNX in an async Rust server the same way: wrap a single `Session` inside a mutex, call `run()` inside the request handler, and watch local benchmarks fly. Under real concurrent traffic, two failure modes collide simultaneously and tail latency falls off a cliff.",
         ),
         ArticleBlock::Paragraph(
-            "Two things go wrong simultaneously: concurrent queries serialize behind the single lock, and synchronous CPU-bound tree traversal blocks Tokio's async worker threads — starving unrelated Redis reads, HTTP calls, and health checks sharing the same runtime.",
+            "First, every incoming query lines up single-file behind the mutex even while extra CPU cores sit completely idle. Second — and far more damaging — synchronous C++ tree traversal blocks whichever Tokio async worker thread called it. That starved worker can no longer poll unrelated Redis sockets, downstream HTTP calls, or Kubernetes liveness probes. Under burst load, perfectly healthy network dependencies suddenly look like timeouts simply because the async executor is busy evaluating decision trees. Watch how separating admission control, blocking execution, and pooled sessions restores true parallel throughput:",
         ),
         ArticleBlock::OnnxPoolSketch,
         ArticleBlock::Heading("2. Session Pooling, Semaphore Admission & `spawn_blocking`"),
         ArticleBlock::Paragraph(
-            "To keep network I/O responsive while squeezing predictable throughput out of every CPU core, separate feature preparation on async threads from model execution on dedicated blocking threads:",
+            "Keeping network I/O crisp while squeezing steady throughput out of every CPU core takes three small primitives working together: a pool of pre-warmed sessions, an async admission semaphore, and `tokio::task::spawn_blocking`. Drop any one of the three and a gap opens up. Without the pool, requests serialize. Without the semaphore, sudden bursts pile hundreds of tasks into Tokio's blocking pool and spike memory. Without `spawn_blocking`, tree math stalls async I/O workers.",
+        ),
+        ArticleBlock::Paragraph(
+            "Just as crucial is thread sizing inside each ONNX session. By default, ONNX Runtime tries to parallelize work across many CPU cores per call. That is great for one giant offline batch on an idle machine, but disastrous on a container serving many small concurrent queries: `N` sessions each spawning `M` internal threads causes severe context-switch thrashing and Kubernetes CFS CPU throttling. Pinning every session to 1 intra-op and 1 inter-op thread lets concurrency happen cleanly at the request level instead. And be sure to return the checked-out session via a drop guard so an unexpected error never leaks capacity out of the pool:",
         ),
         ArticleBlock::Code {
             lang: "rust",
@@ -1601,10 +1640,10 @@ BlogPost {
         ]),
         ArticleBlock::Heading("3. Flat Typed Feature Matrices Over Per-Request DataFrames"),
         ArticleBlock::Paragraph(
-            "Even with a fast inference engine, building a DataFrame object for a few dozen or hundred candidates on every query can easily cost more CPU time than the model evaluation itself. Schema validation, dictionary hashing, and scattered heap allocations add up quickly.",
+            "Even with a properly pooled inference engine, constructing a DataFrame object for a compact candidate cohort on every query can quietly cost more CPU time than scoring the trees. Schema setup, string-keyed column hashing, null-bitmap bookkeeping, and scattered heap allocations burn cycles before ONNX Runtime ever sees a number.",
         ),
         ArticleBlock::Paragraph(
-            "Instead, model the LTR stage as four clean, testable interfaces: an orchestrator, a feature provider, a deterministic feature encoder, and a model executor. The encoder writes every candidate's numerical and encoded categorical signals directly into a single pre-allocated row-major `Vec<f32>` sized to `candidates × features`, passing a zero-copy tensor view straight into ONNX Runtime.",
+            "Separating the ranking stage into four clean interfaces — an orchestrator, a feature provider, a deterministic feature encoder, and a model executor — keeps the hot path lean and easy to test. The encoder writes every candidate's numerical and encoded categorical signals directly into a single pre-allocated row-major `Vec<f32>` of size `candidates × features`, then passes a zero-copy tensor view straight to ONNX Runtime. Locking feature index order with compile-time constants also prevents one of the nastiest silent ML bugs: accidentally swapping two columns and serving plausible-looking garbage scores.",
         ),
         ArticleBlock::FieldNotes {
             stamp: "Resilience & Parity Notes",
@@ -1638,10 +1677,10 @@ BlogPost {
         },
         ArticleBlock::Heading("4. Proving Rank Parity Before Cutover"),
         ArticleBlock::Paragraph(
-            "Tree-model exports can harbor subtle edge cases: missing-value (NaN) branch directions, float32 vs. float64 split boundaries, and categorical encoding mismatches. Checking only aggregate NDCG offline is rarely enough to catch single-query surprises.",
+            "Exporting a tree ensemble to ONNX looks deceptive because the output is just floats — when something goes subtly wrong, nothing crashes. Common culprits include missing-value (`NaN`) default branch directions flipping during export, `float32` versus `float64` threshold rounding right on a split boundary, slight mismatches in categorical encoding, and unstable tie-breaking when two candidates land on identical scores.",
         ),
         ArticleBlock::Paragraph(
-            "Before routing live traffic to ONNX, we replayed representative query cohorts through both the legacy Python ranker and the Rust/ONNX path, asserting tight score tolerances and top-K rank-order agreement across edge cases like missing features and tied scores. Once parity held cleanly, flipping traffic over delivered immediate latency and CPU relief with zero relevance regressions.",
+            "Checking aggregate offline NDCG alone rarely catches those single-query surprises because small regressions cancel out across averages. Before routing live traffic onto ONNX, we replayed representative query cohorts through both the legacy Python ranker and the Rust/ONNX path, asserting tight score tolerances and exact top-K rank-order agreement — deliberately including missing-feature and tied-score edge cases. Once parity held cleanly, loading control and treatment branches side by side inside the same binary let us roll out smoothly with zero extra service hops and immediate latency and CPU relief.",
         ),
     ],
 }];

@@ -489,20 +489,180 @@ fn MemoryLayoutRaceSketch() -> Element {
     }
 }
 
-/// Handcrafted ruled-notebook SVG sketch of the hexagonal Rust monolith & bulkhead pools.
+/// Live animated ruled-notebook SVG sketch of the hexagonal Rust monolith & bulkhead pools.
+/// Packets flow from Incoming Request -> api (Axum) -> domain core -> parallel infra bulkheads.
 #[component]
 fn HexagonalNotebookSketch() -> Element {
+    let mut paused = use_signal(|| false);
+
+    use_effect(move || {
+        document::eval(
+            r#"
+            (function() {
+                const root = document.getElementById('hex-anim-visual');
+                if (!root || root.dataset.bound === '1') return;
+                root.dataset.bound = '1';
+
+                const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+                const pReqApi = root.querySelector('#hex-path-req-api');
+                const pApiDom = root.querySelector('#hex-path-api-dom');
+                const poolPaths = [
+                    root.querySelector('#hex-path-p0'),
+                    root.querySelector('#hex-path-p1'),
+                    root.querySelector('#hex-path-p2'),
+                    root.querySelector('#hex-path-p3'),
+                ];
+                const pktMain = root.querySelector('#hex-pkt-main');
+                const poolPkts = [
+                    root.querySelector('#hex-pkt-p0'),
+                    root.querySelector('#hex-pkt-p1'),
+                    root.querySelector('#hex-pkt-p2'),
+                    root.querySelector('#hex-pkt-p3'),
+                ];
+                const stageEl = root.querySelector('#hex-stage-lbl');
+                const nReq = root.querySelector('#hex-n-req');
+                const nApi = root.querySelector('#hex-n-api');
+                const nDom = root.querySelector('#hex-n-dom');
+                const nPools = [
+                    root.querySelector('#hex-n-p0'),
+                    root.querySelector('#hex-n-p1'),
+                    root.querySelector('#hex-n-p2'),
+                    root.querySelector('#hex-n-p3'),
+                ];
+
+                if (!pReqApi || !pApiDom || !pktMain) return;
+                const lReqApi = pReqApi.getTotalLength();
+                const lApiDom = pApiDom.getTotalLength();
+                const lPools = poolPaths.map((p) => (p ? p.getTotalLength() : 0));
+                const cycleMs = 5600;
+
+                const place = (el, path, len, t, visible) => {
+                    if (!el || !path || len === 0) return;
+                    if (!visible) {
+                        el.setAttribute('opacity', '0');
+                        return;
+                    }
+                    const clamped = Math.max(0, Math.min(1, t));
+                    const pt = path.getPointAtLength(clamped * len);
+                    el.setAttribute('transform', `translate(${pt.x.toFixed(1)} ${pt.y.toFixed(1)})`);
+                    el.setAttribute('opacity', '1');
+                };
+
+                const render = (p) => {
+                    [nReq, nApi, nDom, ...nPools].forEach((n) => {
+                        if (!n) return;
+                        n.classList.remove('is-active', 'is-active-warm', 'is-active-lavender');
+                    });
+
+                    if (p < 0.16) {
+                        // Incoming -> api
+                        const t = p / 0.16;
+                        place(pktMain, pReqApi, lReqApi, t, true);
+                        poolPkts.forEach((pk) => pk && pk.setAttribute('opacity', '0'));
+                        if (nReq) nReq.classList.add('is-active-warm');
+                        if (t > 0.72 && nApi) nApi.classList.add('is-active');
+                        if (stageEl) stageEl.textContent = '1. Request enters Axum (api)';
+                    } else if (p < 0.34) {
+                        // api -> domain
+                        const t = (p - 0.16) / 0.18;
+                        place(pktMain, pApiDom, lApiDom, t, true);
+                        poolPkts.forEach((pk) => pk && pk.setAttribute('opacity', '0'));
+                        if (nApi) nApi.classList.add('is-active');
+                        if (t > 0.6 && nDom) nDom.classList.add('is-active');
+                        if (stageEl) stageEl.textContent = '2. Typed DTO → domain ports';
+                    } else if (p < 0.68) {
+                        // domain fans out concurrently to all 4 bulkhead pools
+                        const t = (p - 0.34) / 0.34;
+                        pktMain.setAttribute('opacity', '0');
+                        if (nDom) nDom.classList.add('is-active');
+                        poolPkts.forEach((pk, i) => {
+                            const localT = Math.max(0, Math.min(1, (t - i * 0.05) / 0.85));
+                            place(pk, poolPaths[i], lPools[i], localT, true);
+                            if (localT > 0.65 && nPools[i]) nPools[i].classList.add('is-active-lavender');
+                        });
+                        if (stageEl) stageEl.textContent = '3. Isolated bulkhead fan-out (in-process)';
+                    } else if (p < 0.90) {
+                        // Bulkheads return typed structs inward to domain
+                        const t = (p - 0.68) / 0.22;
+                        pktMain.setAttribute('opacity', '0');
+                        if (nDom) nDom.classList.add('is-active');
+                        poolPkts.forEach((pk, i) => {
+                            place(pk, poolPaths[i], lPools[i], 1 - t, true);
+                            if (nPools[i] && t < 0.45) nPools[i].classList.add('is-active-lavender');
+                        });
+                        if (stageEl) stageEl.textContent = '4. Results merge deterministically';
+                    } else {
+                        // domain -> api response
+                        const t = (p - 0.90) / 0.10;
+                        place(pktMain, pApiDom, lApiDom, 1 - t, true);
+                        poolPkts.forEach((pk) => pk && pk.setAttribute('opacity', '0'));
+                        if (nApi) nApi.classList.add('is-active');
+                        if (stageEl) stageEl.textContent = '5. Zero internal HTTP hops → response';
+                    }
+                };
+
+                if (reduced) {
+                    render(0.55);
+                    return;
+                }
+
+                let inView = true;
+                let elapsed = 0;
+                let lastTs = 0;
+                const step = (ts) => {
+                    if (!document.body.contains(root)) return;
+                    if (!lastTs) lastTs = ts;
+                    const dt = Math.min(64, ts - lastTs);
+                    lastTs = ts;
+                    if (root.dataset.paused !== '1' && inView) {
+                        elapsed = (elapsed + dt) % cycleMs;
+                        render(elapsed / cycleMs);
+                    }
+                    requestAnimationFrame(step);
+                };
+
+                if ('IntersectionObserver' in window) {
+                    const io = new IntersectionObserver((entries) => {
+                        entries.forEach((e) => { inView = e.isIntersecting; });
+                    }, { threshold: 0.1 });
+                    io.observe(root);
+                }
+
+                render(0.18);
+                requestAnimationFrame(step);
+            })();
+            "#,
+        );
+    });
+
+    use_effect(move || {
+        let p = if paused() { "1" } else { "0" };
+        let js = format!(
+            "const r = document.getElementById('hex-anim-visual'); if (r) r.dataset.paused = '{p}';"
+        );
+        document::eval(&js);
+    });
+
     rsx! {
-        div { class: "nb-sheet",
+        div { id: "hex-anim-visual", class: "nb-sheet anim-race-sheet",
             div { class: "nb-sheet-head",
-                span { class: "nb-stamp", "Hexagonal Architecture Sketch" }
+                div { class: "anim-flow-badge-row",
+                    span { class: "nb-stamp", "Live Hexagonal Architecture Flow" }
+                    span { id: "hex-stage-lbl", class: "anim-stat-chip is-hit", "1. Request enters Axum (api)" }
+                }
+                button {
+                    class: "anim-ctrl-btn",
+                    r#type: "button",
+                    onclick: move |_| paused.toggle(),
+                    if paused() { "▶ Play" } else { "❚❚ Pause" }
+                }
             }
             svg {
                 class: "nb-sketch-svg",
                 view_box: "0 0 640 296",
                 fill: "none",
                 role: "img",
-                "aria-label": "Notebook sketch showing Incoming Request flowing into Axum HTTP api layer, calling the hexagonal domain core, with four isolated infra bulkhead adapter pools pointing inward",
+                "aria-label": "Animated notebook sketch showing Incoming Request flowing into Axum HTTP api layer, calling the hexagonal domain core, fanning out concurrently across four isolated infra bulkhead adapter pools, and returning inward",
 
                 // Outer dashed boundary: Single Rust Binary
                 rect {
@@ -537,39 +697,42 @@ fn HexagonalNotebookSketch() -> Element {
                 }
 
                 // 1. Incoming Request pill
-                rect {
-                    x: "24",
-                    y: "108",
-                    width: "96",
-                    height: "54",
-                    rx: "14",
-                    fill: "#f3e7e1",
-                    stroke: "#d97c60",
-                    stroke_width: "1.6",
-                }
-                text {
-                    x: "72",
-                    y: "131",
-                    text_anchor: "middle",
-                    fill: "#32323d",
-                    font_family: "var(--font-display)",
-                    font_size: "11.5",
-                    font_weight: "700",
-                    "Incoming"
-                }
-                text {
-                    x: "72",
-                    y: "147",
-                    text_anchor: "middle",
-                    fill: "#5e5d6b",
-                    font_family: "var(--font-mono)",
-                    font_size: "10",
-                    font_weight: "600",
-                    "Request"
+                g { id: "hex-n-req", class: "anim-node",
+                    rect {
+                        x: "24",
+                        y: "108",
+                        width: "96",
+                        height: "54",
+                        rx: "14",
+                        fill: "#f3e7e1",
+                        stroke: "#d97c60",
+                        stroke_width: "1.6",
+                    }
+                    text {
+                        x: "72",
+                        y: "131",
+                        text_anchor: "middle",
+                        fill: "#32323d",
+                        font_family: "var(--font-display)",
+                        font_size: "11.5",
+                        font_weight: "700",
+                        "Incoming"
+                    }
+                    text {
+                        x: "72",
+                        y: "147",
+                        text_anchor: "middle",
+                        fill: "#5e5d6b",
+                        font_family: "var(--font-mono)",
+                        font_size: "10",
+                        font_weight: "600",
+                        "Request"
+                    }
                 }
 
                 // Arrow: Request -> api
                 path {
+                    id: "hex-path-req-api",
                     d: "M 120 135 C 132 134, 136 136, 146 135",
                     stroke: "#d97c60",
                     stroke_width: "2",
@@ -584,41 +747,44 @@ fn HexagonalNotebookSketch() -> Element {
                 }
 
                 // 2. API Layer box
-                rect {
-                    x: "150",
-                    y: "86",
-                    width: "118",
-                    height: "98",
-                    rx: "15",
-                    fill: "#faf8f3",
-                    stroke: "#32323d",
-                    stroke_width: "1.6",
+                g { id: "hex-n-api", class: "anim-node",
+                    rect {
+                        x: "150",
+                        y: "86",
+                        width: "118",
+                        height: "98",
+                        rx: "15",
+                        fill: "#faf8f3",
+                        stroke: "#32323d",
+                        stroke_width: "1.6",
+                    }
+                    rect { x: "162", y: "96", width: "44", height: "18", rx: "9", fill: "#f3e3db" }
+                    text {
+                        x: "184",
+                        y: "108",
+                        text_anchor: "middle",
+                        fill: "#b44a2f",
+                        font_family: "var(--font-mono)",
+                        font_size: "9.5",
+                        font_weight: "700",
+                        "api"
+                    }
+                    text {
+                        x: "162",
+                        y: "132",
+                        fill: "#32323d",
+                        font_family: "var(--font-display)",
+                        font_size: "12",
+                        font_weight: "700",
+                        "Axum HTTP"
+                    }
+                    text { x: "162", y: "150", fill: "#5e5d6b", font_family: "var(--font-sans)", font_size: "10", "• Validate DTOs" }
+                    text { x: "162", y: "165", fill: "#5e5d6b", font_family: "var(--font-sans)", font_size: "10", "• Map response" }
                 }
-                rect { x: "162", y: "96", width: "44", height: "18", rx: "9", fill: "#f3e3db" }
-                text {
-                    x: "184",
-                    y: "108",
-                    text_anchor: "middle",
-                    fill: "#b44a2f",
-                    font_family: "var(--font-mono)",
-                    font_size: "9.5",
-                    font_weight: "700",
-                    "api"
-                }
-                text {
-                    x: "162",
-                    y: "132",
-                    fill: "#32323d",
-                    font_family: "var(--font-display)",
-                    font_size: "12",
-                    font_weight: "700",
-                    "Axum HTTP"
-                }
-                text { x: "162", y: "150", fill: "#5e5d6b", font_family: "var(--font-sans)", font_size: "10", "• Validate DTOs" }
-                text { x: "162", y: "165", fill: "#5e5d6b", font_family: "var(--font-sans)", font_size: "10", "• Map response" }
 
                 // Arrow: api -> domain
                 path {
+                    id: "hex-path-api-dom",
                     d: "M 268 135 C 282 134, 288 136, 302 135",
                     stroke: "#3f7c66",
                     stroke_width: "2.1",
@@ -643,101 +809,133 @@ fn HexagonalNotebookSketch() -> Element {
                 }
 
                 // 3. DOMAIN Core Hexagon
-                polygon {
-                    points: "324,58 430,58 454,135 430,212 324,212 304,135",
-                    fill: "#e1ede7",
-                    stroke: "#3f7c66",
-                    stroke_width: "2",
+                g { id: "hex-n-dom", class: "anim-node",
+                    polygon {
+                        points: "324,58 430,58 454,135 430,212 324,212 304,135",
+                        fill: "#e1ede7",
+                        stroke: "#3f7c66",
+                        stroke_width: "2",
+                    }
+                    rect {
+                        x: "344",
+                        y: "72",
+                        width: "66",
+                        height: "19",
+                        rx: "9.5",
+                        fill: "#faf8f3",
+                        stroke: "rgba(63, 124, 102, 0.35)",
+                    }
+                    text {
+                        x: "377",
+                        y: "84.5",
+                        text_anchor: "middle",
+                        fill: "#2c6350",
+                        font_family: "var(--font-mono)",
+                        font_size: "9.5",
+                        font_weight: "700",
+                        "domain"
+                    }
+                    text {
+                        x: "377",
+                        y: "111",
+                        text_anchor: "middle",
+                        fill: "#32323d",
+                        font_family: "var(--font-display)",
+                        font_size: "12",
+                        font_weight: "700",
+                        "Search & Rank"
+                    }
+                    text {
+                        x: "377",
+                        y: "127",
+                        text_anchor: "middle",
+                        fill: "#32323d",
+                        font_family: "var(--font-display)",
+                        font_size: "11.5",
+                        font_weight: "700",
+                        "Orchestration"
+                    }
+                    line {
+                        x1: "330",
+                        y1: "140",
+                        x2: "424",
+                        y2: "140",
+                        stroke: "rgba(63, 124, 102, 0.3)",
+                        stroke_dasharray: "3 3",
+                    }
+                    text {
+                        x: "377",
+                        y: "158",
+                        text_anchor: "middle",
+                        fill: "#2c6350",
+                        font_family: "var(--font-mono)",
+                        font_size: "9",
+                        font_weight: "600",
+                        "Ports & Traits"
+                    }
+                    text { x: "377", y: "174", text_anchor: "middle", fill: "#5e5d6b", font_family: "var(--font-sans)", font_size: "9.5", "Typed structs only" }
+                    text { x: "377", y: "189", text_anchor: "middle", fill: "#5e5d6b", font_family: "var(--font-sans)", font_size: "9.5", "Zero infra imports" }
                 }
-                rect {
-                    x: "344",
-                    y: "72",
-                    width: "66",
-                    height: "19",
-                    rx: "9.5",
-                    fill: "#faf8f3",
-                    stroke: "rgba(63, 124, 102, 0.35)",
-                }
-                text {
-                    x: "377",
-                    y: "84.5",
-                    text_anchor: "middle",
-                    fill: "#2c6350",
-                    font_family: "var(--font-mono)",
-                    font_size: "9.5",
-                    font_weight: "700",
-                    "domain"
-                }
-                text {
-                    x: "377",
-                    y: "111",
-                    text_anchor: "middle",
-                    fill: "#32323d",
-                    font_family: "var(--font-display)",
-                    font_size: "12",
-                    font_weight: "700",
-                    "Search & Rank"
-                }
-                text {
-                    x: "377",
-                    y: "127",
-                    text_anchor: "middle",
-                    fill: "#32323d",
-                    font_family: "var(--font-display)",
-                    font_size: "11.5",
-                    font_weight: "700",
-                    "Orchestration"
-                }
-                line {
-                    x1: "330",
-                    y1: "140",
-                    x2: "424",
-                    y2: "140",
-                    stroke: "rgba(63, 124, 102, 0.3)",
-                    stroke_dasharray: "3 3",
-                }
-                text {
-                    x: "377",
-                    y: "158",
-                    text_anchor: "middle",
-                    fill: "#2c6350",
-                    font_family: "var(--font-mono)",
-                    font_size: "9",
-                    font_weight: "600",
-                    "Ports & Traits"
-                }
-                text { x: "377", y: "174", text_anchor: "middle", fill: "#5e5d6b", font_family: "var(--font-sans)", font_size: "9.5", "Typed structs only" }
-                text { x: "377", y: "189", text_anchor: "middle", fill: "#5e5d6b", font_family: "var(--font-sans)", font_size: "9.5", "Zero infra imports" }
 
-                // Inward dashed arrows: infra -> domain
-                path { d: "M 488 56 C 472 58, 464 78, 449 98", stroke: "#7b7296", stroke_width: "1.8", stroke_dasharray: "4 3", stroke_linecap: "round" }
+                // Bidirectional paths (domain -> bulkheads for animation; arrowheads point inward showing dependency direction!)
+                path { id: "hex-path-p0", d: "M 449 98 C 464 78, 472 58, 488 56", stroke: "#7b7296", stroke_width: "1.8", stroke_dasharray: "4 3", stroke_linecap: "round" }
                 path { d: "M 455 97 L 448 99 L 449 92", stroke: "#7b7296", stroke_width: "1.8", stroke_linecap: "round", stroke_linejoin: "round" }
 
-                path { d: "M 488 108 C 474 110, 466 118, 455 126", stroke: "#7b7296", stroke_width: "1.8", stroke_dasharray: "4 3", stroke_linecap: "round" }
+                path { id: "hex-path-p1", d: "M 455 126 C 466 118, 474 110, 488 108", stroke: "#7b7296", stroke_width: "1.8", stroke_dasharray: "4 3", stroke_linecap: "round" }
                 path { d: "M 462 126 L 454 127 L 457 120", stroke: "#7b7296", stroke_width: "1.8", stroke_linecap: "round", stroke_linejoin: "round" }
 
-                path { d: "M 488 162 C 474 160, 466 152, 455 144", stroke: "#7b7296", stroke_width: "1.8", stroke_dasharray: "4 3", stroke_linecap: "round" }
+                path { id: "hex-path-p2", d: "M 455 144 C 466 152, 474 160, 488 162", stroke: "#7b7296", stroke_width: "1.8", stroke_dasharray: "4 3", stroke_linecap: "round" }
                 path { d: "M 457 150 L 454 143 L 462 144", stroke: "#7b7296", stroke_width: "1.8", stroke_linecap: "round", stroke_linejoin: "round" }
 
-                path { d: "M 488 214 C 472 212, 464 192, 449 172", stroke: "#7b7296", stroke_width: "1.8", stroke_dasharray: "4 3", stroke_linecap: "round" }
+                path { id: "hex-path-p3", d: "M 449 172 C 464 192, 472 212, 488 214", stroke: "#7b7296", stroke_width: "1.8", stroke_dasharray: "4 3", stroke_linecap: "round" }
                 path { d: "M 449 179 L 448 171 L 455 173", stroke: "#7b7296", stroke_width: "1.8", stroke_linecap: "round", stroke_linejoin: "round" }
 
                 // 4. INFRA Bulkhead Pools
-                rect { x: "490", y: "32", width: "126", height: "44", rx: "11", fill: "#eae6f2", stroke: "#7b7296", stroke_width: "1.4" }
-                text { x: "553", y: "51", text_anchor: "middle", fill: "#32323d", font_family: "var(--font-display)", font_size: "10.5", font_weight: "700", "Recall Fan-Out" }
-                text { x: "553", y: "66", text_anchor: "middle", fill: "#5e5d6b", font_family: "var(--font-mono)", font_size: "8.5", "Order-preserving" }
+                g { id: "hex-n-p0", class: "anim-node",
+                    rect { x: "490", y: "32", width: "126", height: "44", rx: "11", fill: "#eae6f2", stroke: "#7b7296", stroke_width: "1.4" }
+                    text { x: "553", y: "51", text_anchor: "middle", fill: "#32323d", font_family: "var(--font-display)", font_size: "10.5", font_weight: "700", "Recall Fan-Out" }
+                    text { x: "553", y: "66", text_anchor: "middle", fill: "#5e5d6b", font_family: "var(--font-mono)", font_size: "8.5", "Order-preserving" }
+                }
 
-                rect { x: "490", y: "85", width: "126", height: "44", rx: "11", fill: "#f2e8cd", stroke: "#b99c55", stroke_width: "1.4" }
-                text { x: "553", y: "104", text_anchor: "middle", fill: "#32323d", font_family: "var(--font-display)", font_size: "10.5", font_weight: "700", "Metadata Pool" }
-                text { x: "553", y: "119", text_anchor: "middle", fill: "#5e5d6b", font_family: "var(--font-mono)", font_size: "8.5", "Bulk HMGET lane" }
+                g { id: "hex-n-p1", class: "anim-node",
+                    rect { x: "490", y: "85", width: "126", height: "44", rx: "11", fill: "#f2e8cd", stroke: "#b99c55", stroke_width: "1.4" }
+                    text { x: "553", y: "104", text_anchor: "middle", fill: "#32323d", font_family: "var(--font-display)", font_size: "10.5", font_weight: "700", "Metadata Pool" }
+                    text { x: "553", y: "119", text_anchor: "middle", fill: "#5e5d6b", font_family: "var(--font-mono)", font_size: "8.5", "Bulk HMGET lane" }
+                }
 
-                rect { x: "490", y: "138", width: "126", height: "44", rx: "11", fill: "#e1ede7", stroke: "#3f7c66", stroke_width: "1.4" }
-                text { x: "553", y: "157", text_anchor: "middle", fill: "#32323d", font_family: "var(--font-display)", font_size: "10.5", font_weight: "700", "LTR + ONNX Pool" }
-                text { x: "553", y: "172", text_anchor: "middle", fill: "#5e5d6b", font_family: "var(--font-mono)", font_size: "8.5", "spawn_blocking" }
+                g { id: "hex-n-p2", class: "anim-node",
+                    rect { x: "490", y: "138", width: "126", height: "44", rx: "11", fill: "#e1ede7", stroke: "#3f7c66", stroke_width: "1.4" }
+                    text { x: "553", y: "157", text_anchor: "middle", fill: "#32323d", font_family: "var(--font-display)", font_size: "10.5", font_weight: "700", "LTR + ONNX Pool" }
+                    text { x: "553", y: "172", text_anchor: "middle", fill: "#5e5d6b", font_family: "var(--font-mono)", font_size: "8.5", "spawn_blocking" }
+                }
 
-                rect { x: "490", y: "191", width: "126", height: "44", rx: "11", fill: "#f3e7e1", stroke: "#d97c60", stroke_width: "1.4" }
-                text { x: "553", y: "210", text_anchor: "middle", fill: "#32323d", font_family: "var(--font-display)", font_size: "10.5", font_weight: "700", "ESCI Cache Pool" }
-                text { x: "553", y: "225", text_anchor: "middle", fill: "#5e5d6b", font_family: "var(--font-mono)", font_size: "8.5", "Async write-back" }
+                g { id: "hex-n-p3", class: "anim-node",
+                    rect { x: "490", y: "191", width: "126", height: "44", rx: "11", fill: "#f3e7e1", stroke: "#d97c60", stroke_width: "1.4" }
+                    text { x: "553", y: "210", text_anchor: "middle", fill: "#32323d", font_family: "var(--font-display)", font_size: "10.5", font_weight: "700", "Rerank Cache Pool" }
+                    text { x: "553", y: "225", text_anchor: "middle", fill: "#5e5d6b", font_family: "var(--font-mono)", font_size: "8.5", "Async write-back" }
+                }
+
+                // Moving packets
+                g { id: "hex-pkt-main", transform: "translate(120 135)",
+                    circle { r: "5.2", fill: "#3f7c66" }
+                    circle { r: "2.2", fill: "#ffffff" }
+                }
+                g { id: "hex-pkt-p0", opacity: "0",
+                    circle { r: "4.4", fill: "#7b7296" }
+                    circle { r: "1.8", fill: "#ffffff" }
+                }
+                g { id: "hex-pkt-p1", opacity: "0",
+                    circle { r: "4.4", fill: "#b99c55" }
+                    circle { r: "1.8", fill: "#ffffff" }
+                }
+                g { id: "hex-pkt-p2", opacity: "0",
+                    circle { r: "4.4", fill: "#3f7c66" }
+                    circle { r: "1.8", fill: "#ffffff" }
+                }
+                g { id: "hex-pkt-p3", opacity: "0",
+                    circle { r: "4.4", fill: "#d97c60" }
+                    circle { r: "1.8", fill: "#ffffff" }
+                }
 
                 text {
                     x: "553",
@@ -1036,20 +1234,210 @@ fn WorkspaceLayoutNotebookSketch() -> Element {
     }
 }
 
-/// Handcrafted ruled-notebook SVG sketch of GPU reranker async write-back caching.
+/// Live animated ruled-notebook SVG sketch of GPU reranker async write-back caching.
+/// Alternates cache-hit bypass packets and cache-miss GPU + fire-and-forget async write-back packets.
 #[component]
 fn AsyncCacheNotebookSketch() -> Element {
+    let mut paused = use_signal(|| false);
+
+    use_effect(move || {
+        document::eval(
+            r#"
+            (function() {
+                const root = document.getElementById('cache-anim-visual');
+                if (!root || root.dataset.bound === '1') return;
+                root.dataset.bound = '1';
+
+                const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+                const pRead = root.querySelector('#ac-p-read');
+                const pHit = root.querySelector('#ac-p-hit');
+                const pMissIn = root.querySelector('#ac-p-miss-in');
+                const pMissOut = root.querySelector('#ac-p-miss-out');
+                const pAsyncDown = root.querySelector('#ac-p-async-down');
+                const pBg1 = root.querySelector('#ac-p-bg1');
+                const pBg2 = root.querySelector('#ac-p-bg2');
+
+                const pktFast = root.querySelector('#ac-pkt-fast');
+                const pktBg = root.querySelector('#ac-pkt-bg');
+                const hitEl = root.querySelector('#ac-hits');
+                const missEl = root.querySelector('#ac-misses');
+                const bgEl = root.querySelector('#ac-flushed');
+
+                const nGpu = root.querySelector('#ac-n-gpu');
+                const nResp = root.querySelector('#ac-n-resp');
+                const nQueue = root.querySelector('#ac-n-queue');
+                const nRedis = root.querySelector('#ac-n-redis');
+
+                if (!pRead || !pHit || !pMissIn || !pMissOut || !pAsyncDown || !pktFast || !pktBg) return;
+
+                const lRead = pRead.getTotalLength();
+                const lHit = pHit.getTotalLength();
+                const lMissIn = pMissIn.getTotalLength();
+                const lMissOut = pMissOut.getTotalLength();
+                const lDown = pAsyncDown.getTotalLength();
+                const lBg1 = pBg1 ? pBg1.getTotalLength() : 0;
+                const lBg2 = pBg2 ? pBg2.getTotalLength() : 0;
+
+                const place = (el, path, len, t, fill) => {
+                    if (!el || !path || len === 0) return;
+                    const c = Math.max(0, Math.min(1, t));
+                    const pt = path.getPointAtLength(c * len);
+                    el.setAttribute('transform', `translate(${pt.x.toFixed(1)} ${pt.y.toFixed(1)})`);
+                    el.setAttribute('opacity', '1');
+                    const dot = el.querySelector('circle');
+                    if (dot && fill) dot.setAttribute('fill', fill);
+                };
+
+                let hits = 0;
+                let misses = 0;
+                let flushed = 0;
+                let reqCount = 0;
+                let bgActive = false;
+                let bgProgress = 0;
+                let reqProgress = 0;
+                let isMissReq = false;
+                let countedThisReq = false;
+                let spawnedBgThisReq = false;
+
+                const renderCounters = () => {
+                    if (hitEl) hitEl.textContent = `Hits: ${hits}`;
+                    if (missEl) missEl.textContent = `GPU Misses: ${misses}`;
+                    if (bgEl) bgEl.textContent = `Async Writes: ${flushed}`;
+                };
+
+                if (reduced) {
+                    place(pktFast, pHit, lHit, 0.5, '#3f7c66');
+                    place(pktBg, pBg2, lBg2, 0.5, '#7b7296');
+                    hits = 3; misses = 1; flushed = 1;
+                    renderCounters();
+                    return;
+                }
+
+                let inView = true;
+                let lastTs = 0;
+                const step = (ts) => {
+                    if (!document.body.contains(root)) return;
+                    if (!lastTs) lastTs = ts;
+                    const dt = Math.min(64, ts - lastTs);
+                    lastTs = ts;
+
+                    if (root.dataset.paused !== '1' && inView) {
+                        // Critical path cycle: every 4th request is a cache miss (realistic 75% hit rate)
+                        const reqDur = isMissReq ? 2400 : 1450;
+                        reqProgress += dt / reqDur;
+                        if (reqProgress >= 1) {
+                            reqProgress = 0;
+                            reqCount += 1;
+                            isMissReq = (reqCount % 4 === 2);
+                            countedThisReq = false;
+                            spawnedBgThisReq = false;
+                        }
+
+                        if (nGpu) nGpu.classList.remove('is-active-warm');
+                        if (nResp) nResp.classList.remove('is-active');
+
+                        if (reqProgress < 0.25) {
+                            place(pktFast, pRead, lRead, reqProgress / 0.25, '#3f7c66');
+                        } else if (!isMissReq) {
+                            const t = (reqProgress - 0.25) / 0.75;
+                            place(pktFast, pHit, lHit, t, '#3f7c66');
+                            if (t > 0.78 && nResp) nResp.classList.add('is-active');
+                            if (t > 0.85 && !countedThisReq) {
+                                countedThisReq = true;
+                                hits += 1;
+                                renderCounters();
+                            }
+                        } else {
+                            if (reqProgress < 0.5) {
+                                place(pktFast, pMissIn, lMissIn, (reqProgress - 0.25) / 0.25, '#d97c60');
+                                if (nGpu) nGpu.classList.add('is-active-warm');
+                            } else {
+                                const t = (reqProgress - 0.5) / 0.5;
+                                place(pktFast, pMissOut, lMissOut, t, '#d97c60');
+                                if (nGpu && t < 0.3) nGpu.classList.add('is-active-warm');
+                                if (t > 0.7 && nResp) nResp.classList.add('is-active');
+                                if (!spawnedBgThisReq) {
+                                    spawnedBgThisReq = true;
+                                    bgActive = true;
+                                    bgProgress = 0;
+                                }
+                                if (t > 0.82 && !countedThisReq) {
+                                    countedThisReq = true;
+                                    misses += 1;
+                                    renderCounters();
+                                }
+                            }
+                        }
+
+                        // Background async write-back lane runs independently
+                        if (nQueue) nQueue.classList.remove('is-active-lavender');
+                        if (nRedis) nRedis.classList.remove('is-active');
+                        if (bgActive) {
+                            bgProgress += dt / 3200;
+                            if (bgProgress < 0.32) {
+                                place(pktBg, pAsyncDown, lDown, bgProgress / 0.32, '#7b7296');
+                                if (bgProgress > 0.24 && nQueue) nQueue.classList.add('is-active-lavender');
+                            } else if (bgProgress < 0.65) {
+                                place(pktBg, pBg1, lBg1, (bgProgress - 0.32) / 0.33, '#7b7296');
+                                if (nQueue && bgProgress < 0.45) nQueue.classList.add('is-active-lavender');
+                            } else if (bgProgress < 1) {
+                                place(pktBg, pBg2, lBg2, (bgProgress - 0.65) / 0.35, '#7b7296');
+                                if (bgProgress > 0.82 && nRedis) nRedis.classList.add('is-active');
+                            } else {
+                                bgActive = false;
+                                pktBg.setAttribute('opacity', '0');
+                                flushed += 1;
+                                renderCounters();
+                            }
+                        }
+                    }
+                    requestAnimationFrame(step);
+                };
+
+                if ('IntersectionObserver' in window) {
+                    const io = new IntersectionObserver((entries) => {
+                        entries.forEach((e) => { inView = e.isIntersecting; });
+                    }, { threshold: 0.1 });
+                    io.observe(root);
+                }
+
+                renderCounters();
+                requestAnimationFrame(step);
+            })();
+            "#,
+        );
+    });
+
+    use_effect(move || {
+        let p = if paused() { "1" } else { "0" };
+        let js = format!(
+            "const r = document.getElementById('cache-anim-visual'); if (r) r.dataset.paused = '{p}';"
+        );
+        document::eval(&js);
+    });
+
     rsx! {
-        div { class: "nb-sheet",
+        div { id: "cache-anim-visual", class: "nb-sheet anim-race-sheet",
             div { class: "nb-sheet-head",
-                span { class: "nb-stamp", "Async Write-Back Cache Sketch" }
+                div { class: "anim-flow-badge-row",
+                    span { class: "nb-stamp", "Live Async Write-Back Cache" }
+                    span { id: "ac-hits", class: "anim-stat-chip is-hit", "Hits: 0" }
+                    span { id: "ac-misses", class: "anim-stat-chip is-miss", "GPU Misses: 0" }
+                    span { id: "ac-flushed", class: "anim-stat-chip is-async", "Async Writes: 0" }
+                }
+                button {
+                    class: "anim-ctrl-btn",
+                    r#type: "button",
+                    onclick: move |_| paused.toggle(),
+                    if paused() { "▶ Play" } else { "❚❚ Pause" }
+                }
             }
             svg {
                 class: "nb-sketch-svg",
                 view_box: "0 0 640 296",
                 fill: "none",
                 role: "img",
-                "aria-label": "Notebook sketch showing an early cache read overlapping recall, XXH3 hash freshness check routing hits directly to ordered response and misses to the GPU reranker, and a bounded async background batch queue with a memory watermark gate flushing to Redis",
+                "aria-label": "Animated notebook sketch showing cache hits bypassing the GPU reranker directly to ordered response, while cache misses hit the GPU and fire off an independent async write-back packet to Redis",
 
                 // Top Fast Response Lane
                 rect {
@@ -1094,50 +1482,13 @@ fn AsyncCacheNotebookSketch() -> Element {
                     stroke: "#32323d",
                     stroke_width: "1.5",
                 }
-                text {
-                    x: "83",
-                    y: "64",
-                    text_anchor: "middle",
-                    fill: "#32323d",
-                    font_family: "var(--font-display)",
-                    font_size: "11",
-                    font_weight: "700",
-                    "Early Cache"
-                }
-                text {
-                    x: "83",
-                    y: "80",
-                    text_anchor: "middle",
-                    fill: "#32323d",
-                    font_family: "var(--font-display)",
-                    font_size: "11",
-                    font_weight: "700",
-                    "Read"
-                }
-                text {
-                    x: "83",
-                    y: "100",
-                    text_anchor: "middle",
-                    fill: "#5e5d6b",
-                    font_family: "var(--font-mono)",
-                    font_size: "8.5",
-                    "Overlaps recall"
-                }
+                text { x: "83", y: "64", text_anchor: "middle", fill: "#32323d", font_family: "var(--font-display)", font_size: "11", font_weight: "700", "Early Cache" }
+                text { x: "83", y: "80", text_anchor: "middle", fill: "#32323d", font_family: "var(--font-display)", font_size: "11", font_weight: "700", "Read" }
+                text { x: "83", y: "100", text_anchor: "middle", fill: "#5e5d6b", font_family: "var(--font-mono)", font_size: "8.5", "Overlaps recall" }
 
                 // Arrow 1 -> 2
-                path {
-                    d: "M 140 79 H 164",
-                    stroke: "#3f7c66",
-                    stroke_width: "2",
-                    stroke_linecap: "round",
-                }
-                path {
-                    d: "M 159 74 L 166 79 L 159 84",
-                    stroke: "#3f7c66",
-                    stroke_width: "2",
-                    stroke_linecap: "round",
-                    stroke_linejoin: "round",
-                }
+                path { id: "ac-p-read", d: "M 140 79 H 164", stroke: "#3f7c66", stroke_width: "2", stroke_linecap: "round" }
+                path { d: "M 159 74 L 166 79 L 159 84", stroke: "#3f7c66", stroke_width: "2", stroke_linecap: "round", stroke_linejoin: "round" }
 
                 // Box 2: Hash Freshness Check
                 rect {
@@ -1150,200 +1501,63 @@ fn AsyncCacheNotebookSketch() -> Element {
                     stroke: "#b99c55",
                     stroke_width: "1.5",
                 }
-                text {
-                    x: "229",
-                    y: "64",
-                    text_anchor: "middle",
-                    fill: "#32323d",
-                    font_family: "var(--font-display)",
-                    font_size: "11",
-                    font_weight: "700",
-                    "Hash Freshness"
-                }
-                text {
-                    x: "229",
-                    y: "80",
-                    text_anchor: "middle",
-                    fill: "#32323d",
-                    font_family: "var(--font-display)",
-                    font_size: "11",
-                    font_weight: "700",
-                    "Check"
-                }
-                text {
-                    x: "229",
-                    y: "100",
-                    text_anchor: "middle",
-                    fill: "#7c6222",
-                    font_family: "var(--font-mono)",
-                    font_size: "8.5",
-                    "Override → XXH3"
-                }
+                text { x: "229", y: "64", text_anchor: "middle", fill: "#32323d", font_family: "var(--font-display)", font_size: "11", font_weight: "700", "Hash Freshness" }
+                text { x: "229", y: "80", text_anchor: "middle", fill: "#32323d", font_family: "var(--font-display)", font_size: "11", font_weight: "700", "Check" }
+                text { x: "229", y: "100", text_anchor: "middle", fill: "#7c6222", font_family: "var(--font-mono)", font_size: "8.5", "Override → XXH3" }
 
                 // Hit bypass curved path
-                path {
-                    d: "M 290 58 C 343 32, 433 32, 494 58",
-                    stroke: "#3f7c66",
-                    stroke_width: "2",
-                    stroke_linecap: "round",
-                }
-                path {
-                    d: "M 487 52 L 495 58 L 487 62",
-                    stroke: "#3f7c66",
-                    stroke_width: "2",
-                    stroke_linecap: "round",
-                    stroke_linejoin: "round",
-                }
+                path { id: "ac-p-hit", d: "M 290 58 C 343 32, 433 32, 494 58", stroke: "#3f7c66", stroke_width: "2", stroke_linecap: "round" }
+                path { d: "M 487 52 L 495 58 L 487 62", stroke: "#3f7c66", stroke_width: "2", stroke_linecap: "round", stroke_linejoin: "round" }
                 rect { x: "340", y: "28", width: "104", height: "18", rx: "9", fill: "#e1ede7" }
-                text {
-                    x: "392",
-                    y: "40",
-                    text_anchor: "middle",
-                    fill: "#2c6350",
-                    font_family: "var(--font-mono)",
-                    font_size: "8.5",
-                    font_weight: "700",
-                    "HITS BYPASS GPU"
-                }
+                text { x: "392", y: "40", text_anchor: "middle", fill: "#2c6350", font_family: "var(--font-mono)", font_size: "8.5", font_weight: "700", "HITS BYPASS GPU" }
 
                 // Misses arrow -> GPU Reranker
-                path {
-                    d: "M 290 93 H 326",
-                    stroke: "#d97c60",
-                    stroke_width: "2",
-                    stroke_linecap: "round",
-                }
-                path {
-                    d: "M 321 88 L 328 93 L 321 98",
-                    stroke: "#d97c60",
-                    stroke_width: "2",
-                    stroke_linecap: "round",
-                    stroke_linejoin: "round",
-                }
-                text {
-                    x: "308",
-                    y: "85",
-                    text_anchor: "middle",
-                    fill: "#b44a2f",
-                    font_family: "var(--font-mono)",
-                    font_size: "8",
-                    font_weight: "700",
-                    "miss"
-                }
+                path { id: "ac-p-miss-in", d: "M 290 93 H 326", stroke: "#d97c60", stroke_width: "2", stroke_linecap: "round" }
+                path { d: "M 321 88 L 328 93 L 321 98", stroke: "#d97c60", stroke_width: "2", stroke_linecap: "round", stroke_linejoin: "round" }
+                text { x: "308", y: "85", text_anchor: "middle", fill: "#b44a2f", font_family: "var(--font-mono)", font_size: "8", font_weight: "700", "miss" }
 
                 // Box 3: GPU Reranker
-                rect {
-                    x: "330",
-                    y: "62",
-                    width: "128",
-                    height: "62",
-                    rx: "13",
-                    fill: "#f3e7e1",
-                    stroke: "#d97c60",
-                    stroke_width: "1.6",
-                }
-                text {
-                    x: "394",
-                    y: "86",
-                    text_anchor: "middle",
-                    fill: "#32323d",
-                    font_family: "var(--font-display)",
-                    font_size: "11",
-                    font_weight: "700",
-                    "GPU Reranker"
-                }
-                text {
-                    x: "394",
-                    y: "104",
-                    text_anchor: "middle",
-                    fill: "#a95138",
-                    font_family: "var(--font-mono)",
-                    font_size: "8.3",
-                    "Misses only · lean logs"
+                g { id: "ac-n-gpu", class: "anim-node",
+                    rect {
+                        x: "330",
+                        y: "62",
+                        width: "128",
+                        height: "62",
+                        rx: "13",
+                        fill: "#f3e7e1",
+                        stroke: "#d97c60",
+                        stroke_width: "1.6",
+                    }
+                    text { x: "394", y: "86", text_anchor: "middle", fill: "#32323d", font_family: "var(--font-display)", font_size: "11", font_weight: "700", "GPU Reranker" }
+                    text { x: "394", y: "104", text_anchor: "middle", fill: "#a95138", font_family: "var(--font-mono)", font_size: "8.3", "Misses only · lean logs" }
                 }
 
                 // Arrow GPU -> Ordered Response
-                path {
-                    d: "M 458 93 H 494",
-                    stroke: "#3f7c66",
-                    stroke_width: "2",
-                    stroke_linecap: "round",
-                }
-                path {
-                    d: "M 489 88 L 496 93 L 489 98",
-                    stroke: "#3f7c66",
-                    stroke_width: "2",
-                    stroke_linecap: "round",
-                    stroke_linejoin: "round",
-                }
+                path { id: "ac-p-miss-out", d: "M 458 93 H 494", stroke: "#3f7c66", stroke_width: "2", stroke_linecap: "round" }
+                path { d: "M 489 88 L 496 93 L 489 98", stroke: "#3f7c66", stroke_width: "2", stroke_linecap: "round", stroke_linejoin: "round" }
 
                 // Box 4: Ordered Response
-                rect {
-                    x: "498",
-                    y: "42",
-                    width: "114",
-                    height: "76",
-                    rx: "13",
-                    fill: "#e1ede7",
-                    stroke: "#3f7c66",
-                    stroke_width: "1.8",
-                }
-                text {
-                    x: "555",
-                    y: "70",
-                    text_anchor: "middle",
-                    fill: "#2c6350",
-                    font_family: "var(--font-display)",
-                    font_size: "11",
-                    font_weight: "700",
-                    "Ordered"
-                }
-                text {
-                    x: "555",
-                    y: "86",
-                    text_anchor: "middle",
-                    fill: "#2c6350",
-                    font_family: "var(--font-display)",
-                    font_size: "11",
-                    font_weight: "700",
-                    "Response"
-                }
-                text {
-                    x: "555",
-                    y: "104",
-                    text_anchor: "middle",
-                    fill: "#3f7c66",
-                    font_family: "var(--font-mono)",
-                    font_size: "8.5",
-                    "Zero write wait"
+                g { id: "ac-n-resp", class: "anim-node",
+                    rect {
+                        x: "498",
+                        y: "42",
+                        width: "114",
+                        height: "76",
+                        rx: "13",
+                        fill: "#e1ede7",
+                        stroke: "#3f7c66",
+                        stroke_width: "1.8",
+                    }
+                    text { x: "555", y: "70", text_anchor: "middle", fill: "#2c6350", font_family: "var(--font-display)", font_size: "11", font_weight: "700", "Ordered" }
+                    text { x: "555", y: "86", text_anchor: "middle", fill: "#2c6350", font_family: "var(--font-display)", font_size: "11", font_weight: "700", "Response" }
+                    text { x: "555", y: "104", text_anchor: "middle", fill: "#3f7c66", font_family: "var(--font-mono)", font_size: "8.5", "Zero write wait" }
                 }
 
                 // Fire-and-forget dashed arrow down to Background Writer
-                path {
-                    d: "M 394 124 V 166",
-                    stroke: "#7b7296",
-                    stroke_width: "2",
-                    stroke_dasharray: "4 3",
-                    stroke_linecap: "round",
-                }
-                path {
-                    d: "M 389 160 L 394 168 L 399 160",
-                    stroke: "#7b7296",
-                    stroke_width: "2",
-                    stroke_linecap: "round",
-                    stroke_linejoin: "round",
-                }
+                path { id: "ac-p-async-down", d: "M 394 124 V 166 H 114 V 188", stroke: "#7b7296", stroke_width: "1.8", stroke_dasharray: "4 3", stroke_linecap: "round", fill: "none" }
+                path { d: "M 109 183 L 114 190 L 119 183", stroke: "#7b7296", stroke_width: "1.8", stroke_linecap: "round", stroke_linejoin: "round" }
                 rect { x: "402", y: "138", width: "114", height: "18", rx: "9", fill: "#eae6f2" }
-                text {
-                    x: "459",
-                    y: "150",
-                    text_anchor: "middle",
-                    fill: "#5b5276",
-                    font_family: "var(--font-mono)",
-                    font_size: "8.2",
-                    font_weight: "700",
-                    "async fire & forget"
-                }
+                text { x: "459", y: "150", text_anchor: "middle", fill: "#5b5276", font_family: "var(--font-mono)", font_size: "8.2", font_weight: "700", "async fire & forget" }
 
                 // Bottom Background Lane
                 rect {
@@ -1366,138 +1580,40 @@ fn AsyncCacheNotebookSketch() -> Element {
                     fill: "#eae6f2",
                     stroke: "rgba(123, 114, 150, 0.3)",
                 }
-                text {
-                    x: "142",
-                    y: "173.5",
-                    text_anchor: "middle",
-                    fill: "#5b5276",
-                    font_family: "var(--font-mono)",
-                    font_size: "9",
-                    font_weight: "700",
-                    "BACKGROUND · ASYNC WRITE-BACK"
+                text { x: "142", y: "173.5", text_anchor: "middle", fill: "#5b5276", font_family: "var(--font-mono)", font_size: "9", font_weight: "700", "BACKGROUND · ASYNC WRITE-BACK" }
+
+                g { id: "ac-n-queue", class: "anim-node",
+                    rect { x: "32", y: "190", width: "164", height: "48", rx: "11", fill: "#faf8f3", stroke: "#7b7296", stroke_width: "1.4" }
+                    text { x: "114", y: "211", text_anchor: "middle", fill: "#32323d", font_family: "var(--font-display)", font_size: "10.5", font_weight: "700", "Bounded Batch Queue" }
+                    text { x: "114", y: "227", text_anchor: "middle", fill: "#5e5d6b", font_family: "var(--font-mono)", font_size: "8.3", "Coalesced pipelined writes" }
                 }
 
-                rect {
-                    x: "32",
-                    y: "190",
-                    width: "164",
-                    height: "48",
-                    rx: "11",
-                    fill: "#faf8f3",
-                    stroke: "#7b7296",
-                    stroke_width: "1.4",
-                }
-                text {
-                    x: "114",
-                    y: "211",
-                    text_anchor: "middle",
-                    fill: "#32323d",
-                    font_family: "var(--font-display)",
-                    font_size: "10.5",
-                    font_weight: "700",
-                    "Bounded Batch Queue"
-                }
-                text {
-                    x: "114",
-                    y: "227",
-                    text_anchor: "middle",
-                    fill: "#5e5d6b",
-                    font_family: "var(--font-mono)",
-                    font_size: "8.3",
-                    "Coalesced pipelined writes"
+                path { id: "ac-p-bg1", d: "M 196 214 H 230", stroke: "#7b7296", stroke_width: "1.8", stroke_dasharray: "4 3", stroke_linecap: "round" }
+                path { d: "M 225 209 L 232 214 L 225 219", stroke: "#7b7296", stroke_width: "1.8", stroke_linecap: "round", stroke_linejoin: "round" }
+
+                rect { x: "234", y: "190", width: "174", height: "48", rx: "11", fill: "#f2e8cd", stroke: "#b99c55", stroke_width: "1.4" }
+                text { x: "321", y: "211", text_anchor: "middle", fill: "#32323d", font_family: "var(--font-display)", font_size: "10.5", font_weight: "700", "Memory Watermark Gate" }
+                text { x: "321", y: "227", text_anchor: "middle", fill: "#7c6222", font_family: "var(--font-mono)", font_size: "8.3", "Pauses under pressure" }
+
+                path { id: "ac-p-bg2", d: "M 408 214 H 442", stroke: "#7b7296", stroke_width: "1.8", stroke_dasharray: "4 3", stroke_linecap: "round" }
+                path { d: "M 437 209 L 444 214 L 437 219", stroke: "#7b7296", stroke_width: "1.8", stroke_linecap: "round", stroke_linejoin: "round" }
+
+                g { id: "ac-n-redis", class: "anim-node",
+                    rect { x: "446", y: "190", width: "164", height: "48", rx: "11", fill: "#faf8f3", stroke: "#3f7c66", stroke_width: "1.4" }
+                    text { x: "528", y: "211", text_anchor: "middle", fill: "#32323d", font_family: "var(--font-display)", font_size: "10.5", font_weight: "700", "Redis Cache Store" }
+                    text { x: "528", y: "227", text_anchor: "middle", fill: "#2c6350", font_family: "var(--font-mono)", font_size: "8.3", "HSET + jittered EXPIRE NX" }
                 }
 
-                path {
-                    d: "M 196 214 H 230",
-                    stroke: "#7b7296",
-                    stroke_width: "1.8",
-                    stroke_dasharray: "4 3",
-                    stroke_linecap: "round",
+                // Animated packets
+                g { id: "ac-pkt-fast", transform: "translate(140 79)",
+                    circle { r: "5", fill: "#3f7c66" }
+                    circle { r: "2", fill: "#ffffff" }
                 }
-                path {
-                    d: "M 225 209 L 232 214 L 225 219",
-                    stroke: "#7b7296",
-                    stroke_width: "1.8",
-                    stroke_linecap: "round",
-                    stroke_linejoin: "round",
+                g { id: "ac-pkt-bg", opacity: "0",
+                    circle { r: "4.6", fill: "#7b7296" }
+                    circle { r: "1.9", fill: "#ffffff" }
                 }
 
-                rect {
-                    x: "234",
-                    y: "190",
-                    width: "174",
-                    height: "48",
-                    rx: "11",
-                    fill: "#f2e8cd",
-                    stroke: "#b99c55",
-                    stroke_width: "1.4",
-                }
-                text {
-                    x: "321",
-                    y: "211",
-                    text_anchor: "middle",
-                    fill: "#32323d",
-                    font_family: "var(--font-display)",
-                    font_size: "10.5",
-                    font_weight: "700",
-                    "Memory Watermark Gate"
-                }
-                text {
-                    x: "321",
-                    y: "227",
-                    text_anchor: "middle",
-                    fill: "#7c6222",
-                    font_family: "var(--font-mono)",
-                    font_size: "8.3",
-                    "Pauses under pressure"
-                }
-
-                path {
-                    d: "M 408 214 H 442",
-                    stroke: "#7b7296",
-                    stroke_width: "1.8",
-                    stroke_dasharray: "4 3",
-                    stroke_linecap: "round",
-                }
-                path {
-                    d: "M 437 209 L 444 214 L 437 219",
-                    stroke: "#7b7296",
-                    stroke_width: "1.8",
-                    stroke_linecap: "round",
-                    stroke_linejoin: "round",
-                }
-
-                rect {
-                    x: "446",
-                    y: "190",
-                    width: "164",
-                    height: "48",
-                    rx: "11",
-                    fill: "#faf8f3",
-                    stroke: "#3f7c66",
-                    stroke_width: "1.4",
-                }
-                text {
-                    x: "528",
-                    y: "211",
-                    text_anchor: "middle",
-                    fill: "#32323d",
-                    font_family: "var(--font-display)",
-                    font_size: "10.5",
-                    font_weight: "700",
-                    "Redis Cache Store"
-                }
-                text {
-                    x: "528",
-                    y: "227",
-                    text_anchor: "middle",
-                    fill: "#2c6350",
-                    font_family: "var(--font-mono)",
-                    font_size: "8.3",
-                    "HSET + jittered EXPIRE NX"
-                }
-
-                // Bottom caption
                 text {
                     x: "320",
                     y: "282",
@@ -1513,20 +1629,154 @@ fn AsyncCacheNotebookSketch() -> Element {
     }
 }
 
-/// Handcrafted ruled-notebook SVG sketch of ONNX Runtime session pooling & non-blocking Tokio scheduling.
+/// Live animated ruled-notebook SVG sketch of ONNX Runtime session pooling & non-blocking Tokio scheduling.
+/// Shows staggered requests crossing the spawn_blocking bridge into 3 single-threaded ONNX sessions concurrently.
 #[component]
 fn OnnxPoolNotebookSketch() -> Element {
+    let mut paused = use_signal(|| false);
+
+    use_effect(move || {
+        document::eval(
+            r#"
+            (function() {
+                const root = document.getElementById('onnx-anim-visual');
+                if (!root || root.dataset.bound === '1') return;
+                root.dataset.bound = '1';
+
+                const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+                const pFeat = root.querySelector('#ox-p-feat');
+                const pBridge = root.querySelector('#ox-p-bridge');
+                const pOuts = [
+                    root.querySelector('#ox-p-out0'),
+                    root.querySelector('#ox-p-out1'),
+                    root.querySelector('#ox-p-out2'),
+                ];
+                const nSess = [
+                    root.querySelector('#ox-n-s0'),
+                    root.querySelector('#ox-n-s1'),
+                    root.querySelector('#ox-n-s2'),
+                ];
+                const nOut = root.querySelector('#ox-n-out');
+                const pkts = [
+                    root.querySelector('#ox-pkt-0'),
+                    root.querySelector('#ox-pkt-1'),
+                    root.querySelector('#ox-pkt-2'),
+                ];
+                const countEl = root.querySelector('#ox-scored');
+
+                if (!pFeat || !pBridge) return;
+                const lFeat = pFeat.getTotalLength();
+                const lBridge = pBridge.getTotalLength();
+                const lOuts = pOuts.map((p) => (p ? p.getTotalLength() : 0));
+
+                const place = (el, path, len, t, fill) => {
+                    if (!el || !path || len === 0) return;
+                    const c = Math.max(0, Math.min(1, t));
+                    const pt = path.getPointAtLength(c * len);
+                    el.setAttribute('transform', `translate(${pt.x.toFixed(1)} ${pt.y.toFixed(1)})`);
+                    el.setAttribute('opacity', '1');
+                    const dot = el.querySelector('circle');
+                    if (dot && fill) dot.setAttribute('fill', fill);
+                };
+
+                let scored = 0;
+                const dur = 3400;
+                const lanes = [
+                    { t: 0.0, counted: false },
+                    { t: 0.33, counted: false },
+                    { t: 0.66, counted: false },
+                ];
+
+                if (reduced) {
+                    pkts.forEach((pk, i) => place(pk, pOuts[i], lOuts[i], 0.45, '#3f7c66'));
+                    nSess.forEach((n) => n && n.classList.add('is-active-lavender'));
+                    if (countEl) countEl.textContent = 'Scored: 12';
+                    return;
+                }
+
+                let inView = true;
+                let lastTs = 0;
+                const step = (ts) => {
+                    if (!document.body.contains(root)) return;
+                    if (!lastTs) lastTs = ts;
+                    const dt = Math.min(64, ts - lastTs);
+                    lastTs = ts;
+
+                    if (root.dataset.paused !== '1' && inView) {
+                        nSess.forEach((n) => n && n.classList.remove('is-active-lavender'));
+                        if (nOut) nOut.classList.remove('is-active');
+
+                        lanes.forEach((lane, i) => {
+                            lane.t += dt / dur;
+                            if (lane.t >= 1) {
+                                lane.t -= 1;
+                                lane.counted = false;
+                            }
+                            const p = lane.t;
+                            if (p < 0.25) {
+                                place(pkts[i], pFeat, lFeat, p / 0.25, '#3f7c66');
+                            } else if (p < 0.50) {
+                                place(pkts[i], pBridge, lBridge, (p - 0.25) / 0.25, '#d97c60');
+                            } else if (p < 0.72) {
+                                pkts[i].setAttribute('opacity', '0');
+                                if (nSess[i]) nSess[i].classList.add('is-active-lavender');
+                            } else {
+                                const tOut = (p - 0.72) / 0.28;
+                                place(pkts[i], pOuts[i], lOuts[i], tOut, '#3f7c66');
+                                if (tOut > 0.72 && nOut) nOut.classList.add('is-active');
+                                if (tOut > 0.85 && !lane.counted) {
+                                    lane.counted = true;
+                                    scored += 1;
+                                    if (countEl) countEl.textContent = `Scored: ${scored}`;
+                                }
+                            }
+                        });
+                    }
+                    requestAnimationFrame(step);
+                };
+
+                if ('IntersectionObserver' in window) {
+                    const io = new IntersectionObserver((entries) => {
+                        entries.forEach((e) => { inView = e.isIntersecting; });
+                    }, { threshold: 0.1 });
+                    io.observe(root);
+                }
+
+                requestAnimationFrame(step);
+            })();
+            "#,
+        );
+    });
+
+    use_effect(move || {
+        let p = if paused() { "1" } else { "0" };
+        let js = format!(
+            "const r = document.getElementById('onnx-anim-visual'); if (r) r.dataset.paused = '{p}';"
+        );
+        document::eval(&js);
+    });
+
     rsx! {
-        div { class: "nb-sheet",
+        div { id: "onnx-anim-visual", class: "nb-sheet anim-race-sheet",
             div { class: "nb-sheet-head",
-                span { class: "nb-stamp", "ONNX Session Pool Sketch" }
+                div { class: "anim-flow-badge-row",
+                    span { class: "nb-stamp", "Live ONNX Session Pool" }
+                    span { id: "ox-scored", class: "anim-stat-chip is-hit", "Scored: 0" }
+                    span { class: "anim-stat-chip is-async", "3 concurrent sessions" }
+                }
+                button {
+                    class: "anim-ctrl-btn",
+                    r#type: "button",
+                    onclick: move |_| paused.toggle(),
+                    if paused() { "▶ Play" } else { "❚❚ Pause" }
+                }
             }
             svg {
                 class: "nb-sketch-svg",
                 view_box: "0 0 640 296",
                 fill: "none",
                 role: "img",
-                "aria-label": "Notebook sketch separating Tokio async I/O workers assembling flat Vec<f32> features and acquiring an admission semaphore from a dedicated CPU blocking pool of single-threaded ONNX Runtime sessions with per-request A/B branch routing",
+                "aria-label": "Animated notebook sketch separating Tokio async I/O workers assembling flat Vec<f32> features and acquiring an admission semaphore from a dedicated CPU blocking pool of single-threaded ONNX Runtime sessions scoring concurrently",
 
                 // Left Zone: Async I/O Workers (Tokio)
                 rect {
@@ -1540,154 +1790,28 @@ fn OnnxPoolNotebookSketch() -> Element {
                     stroke_width: "1.4",
                     stroke_dasharray: "6 4",
                 }
-                rect {
-                    x: "26",
-                    y: "8",
-                    width: "174",
-                    height: "20",
-                    rx: "10",
-                    fill: "#e1ede7",
-                    stroke: "rgba(63, 124, 102, 0.3)",
-                }
-                text {
-                    x: "113",
-                    y: "21.5",
-                    text_anchor: "middle",
-                    fill: "#2c6350",
-                    font_family: "var(--font-mono)",
-                    font_size: "9",
-                    font_weight: "700",
-                    "ASYNC I/O WORKERS (TOKIO)"
-                }
+                rect { x: "26", y: "8", width: "174", height: "20", rx: "10", fill: "#e1ede7", stroke: "rgba(63, 124, 102, 0.3)" }
+                text { x: "113", y: "21.5", text_anchor: "middle", fill: "#2c6350", font_family: "var(--font-mono)", font_size: "9", font_weight: "700", "ASYNC I/O WORKERS (TOKIO)" }
 
-                rect {
-                    x: "30",
-                    y: "46",
-                    width: "198",
-                    height: "58",
-                    rx: "12",
-                    fill: "#faf8f3",
-                    stroke: "#32323d",
-                    stroke_width: "1.5",
-                }
-                text {
-                    x: "129",
-                    y: "69",
-                    text_anchor: "middle",
-                    fill: "#32323d",
-                    font_family: "var(--font-display)",
-                    font_size: "11",
-                    font_weight: "700",
-                    "Feature Assembly"
-                }
-                text {
-                    x: "129",
-                    y: "88",
-                    text_anchor: "middle",
-                    fill: "#5e5d6b",
-                    font_family: "var(--font-mono)",
-                    font_size: "8.5",
-                    "Flat Vec<f32> · zero DataFrames"
-                }
+                rect { x: "30", y: "46", width: "198", height: "58", rx: "12", fill: "#faf8f3", stroke: "#32323d", stroke_width: "1.5" }
+                text { x: "129", y: "69", text_anchor: "middle", fill: "#32323d", font_family: "var(--font-display)", font_size: "11", font_weight: "700", "Feature Assembly" }
+                text { x: "129", y: "88", text_anchor: "middle", fill: "#5e5d6b", font_family: "var(--font-mono)", font_size: "8.5", "Flat Vec<f32> · zero DataFrames" }
 
-                path {
-                    d: "M 129 104 V 130",
-                    stroke: "#3f7c66",
-                    stroke_width: "2",
-                    stroke_linecap: "round",
-                }
-                path {
-                    d: "M 124 125 L 129 132 L 134 125",
-                    stroke: "#3f7c66",
-                    stroke_width: "2",
-                    stroke_linecap: "round",
-                    stroke_linejoin: "round",
-                }
+                path { id: "ox-p-feat", d: "M 129 104 V 130", stroke: "#3f7c66", stroke_width: "2", stroke_linecap: "round" }
+                path { d: "M 124 125 L 129 132 L 134 125", stroke: "#3f7c66", stroke_width: "2", stroke_linecap: "round", stroke_linejoin: "round" }
 
-                rect {
-                    x: "30",
-                    y: "134",
-                    width: "198",
-                    height: "56",
-                    rx: "12",
-                    fill: "#f2e8cd",
-                    stroke: "#b99c55",
-                    stroke_width: "1.5",
-                }
-                text {
-                    x: "129",
-                    y: "157",
-                    text_anchor: "middle",
-                    fill: "#32323d",
-                    font_family: "var(--font-display)",
-                    font_size: "11",
-                    font_weight: "700",
-                    "Admission Semaphore"
-                }
-                text {
-                    x: "129",
-                    y: "175",
-                    text_anchor: "middle",
-                    fill: "#7c6222",
-                    font_family: "var(--font-mono)",
-                    font_size: "8.5",
-                    "Bounded permits · fair queueing"
-                }
+                rect { x: "30", y: "134", width: "198", height: "56", rx: "12", fill: "#f2e8cd", stroke: "#b99c55", stroke_width: "1.5" }
+                text { x: "129", y: "157", text_anchor: "middle", fill: "#32323d", font_family: "var(--font-display)", font_size: "11", font_weight: "700", "Admission Semaphore" }
+                text { x: "129", y: "175", text_anchor: "middle", fill: "#7c6222", font_family: "var(--font-mono)", font_size: "8.5", "Bounded permits · fair queueing" }
 
-                text {
-                    x: "129",
-                    y: "218",
-                    text_anchor: "middle",
-                    fill: "#2c6350",
-                    font_family: "var(--font-mono)",
-                    font_size: "8.3",
-                    font_weight: "700",
-                    "Network & Redis I/O stay unblocked"
-                }
-                text {
-                    x: "129",
-                    y: "234",
-                    text_anchor: "middle",
-                    fill: "#5e5d6b",
-                    font_family: "var(--font-sans)",
-                    font_size: "9.5",
-                    "No Mutex<Session> on async threads"
-                }
+                text { x: "129", y: "218", text_anchor: "middle", fill: "#2c6350", font_family: "var(--font-mono)", font_size: "8.3", font_weight: "700", "Network & Redis I/O stay unblocked" }
+                text { x: "129", y: "234", text_anchor: "middle", fill: "#5e5d6b", font_family: "var(--font-sans)", font_size: "9.5", "No Mutex<Session> on async threads" }
 
                 // Bridge arrow: spawn_blocking
-                path {
-                    d: "M 228 162 H 316",
-                    stroke: "#d97c60",
-                    stroke_width: "2.2",
-                    stroke_linecap: "round",
-                }
-                path {
-                    d: "M 310 157 L 318 162 L 310 167",
-                    stroke: "#d97c60",
-                    stroke_width: "2.2",
-                    stroke_linecap: "round",
-                    stroke_linejoin: "round",
-                }
-                rect {
-                    x: "236",
-                    y: "136",
-                    width: "90",
-                    height: "20",
-                    rx: "10",
-                    fill: "#f3e7e1",
-                    stroke: "#d97c60",
-                    stroke_width: "1",
-                }
-                text {
-                    x: "281",
-                    y: "149",
-                    text_anchor: "middle",
-                    fill: "#a95138",
-                    font_family: "var(--font-mono)",
-                    font_size: "8.2",
-                    font_weight: "700",
-                    "spawn_blocking"
-                }
+                path { id: "ox-p-bridge", d: "M 228 162 H 316", stroke: "#d97c60", stroke_width: "2.2", stroke_linecap: "round" }
+                path { d: "M 310 157 L 318 162 L 310 167", stroke: "#d97c60", stroke_width: "2.2", stroke_linecap: "round", stroke_linejoin: "round" }
+                rect { x: "236", y: "136", width: "90", height: "20", rx: "10", fill: "#f3e7e1", stroke: "#d97c60", stroke_width: "1" }
+                text { x: "281", y: "149", text_anchor: "middle", fill: "#a95138", font_family: "var(--font-mono)", font_size: "8.2", font_weight: "700", "spawn_blocking" }
 
                 // Right Zone: Dedicated CPU Pool · ONNX Runtime
                 rect {
@@ -1701,199 +1825,48 @@ fn OnnxPoolNotebookSketch() -> Element {
                     stroke_width: "1.4",
                     stroke_dasharray: "6 4",
                 }
-                rect {
-                    x: "336",
-                    y: "8",
-                    width: "244",
-                    height: "20",
-                    rx: "10",
-                    fill: "#eae6f2",
-                    stroke: "rgba(123, 114, 150, 0.3)",
-                }
-                text {
-                    x: "458",
-                    y: "21.5",
-                    text_anchor: "middle",
-                    fill: "#5b5276",
-                    font_family: "var(--font-mono)",
-                    font_size: "9",
-                    font_weight: "700",
-                    "DEDICATED CPU POOL · ONNX RUNTIME"
-                }
+                rect { x: "336", y: "8", width: "244", height: "20", rx: "10", fill: "#eae6f2", stroke: "rgba(123, 114, 150, 0.3)" }
+                text { x: "458", y: "21.5", text_anchor: "middle", fill: "#5b5276", font_family: "var(--font-mono)", font_size: "9", font_weight: "700", "DEDICATED CPU POOL · ONNX RUNTIME" }
 
-                // Branch selector bar (generous side padding)
-                rect {
-                    x: "336",
-                    y: "40",
-                    width: "278",
-                    height: "28",
-                    rx: "10",
-                    fill: "#faf8f3",
-                    stroke: "rgba(50, 50, 61, 0.12)",
-                }
-                text {
-                    x: "475",
-                    y: "57.5",
-                    text_anchor: "middle",
-                    fill: "#5b5276",
-                    font_family: "var(--font-mono)",
-                    font_size: "8.2",
-                    font_weight: "700",
-                    "A/B Branch Selector · [Model A | Model B]"
-                }
+                rect { x: "336", y: "40", width: "278", height: "28", rx: "10", fill: "#faf8f3", stroke: "rgba(50, 50, 61, 0.12)" }
+                text { x: "475", y: "57.5", text_anchor: "middle", fill: "#5b5276", font_family: "var(--font-mono)", font_size: "8.2", font_weight: "700", "A/B Branch Selector · [Model A | Model B]" }
 
                 // 3 Pooled ONNX Sessions
-                rect {
-                    x: "340",
-                    y: "82",
-                    width: "128",
-                    height: "44",
-                    rx: "11",
-                    fill: "#faf8f3",
-                    stroke: "#7b7296",
-                    stroke_width: "1.4",
-                }
-                text {
-                    x: "404",
-                    y: "101",
-                    text_anchor: "middle",
-                    fill: "#32323d",
-                    font_family: "var(--font-display)",
-                    font_size: "10.5",
-                    font_weight: "700",
-                    "ONNX Session #1"
-                }
-                text {
-                    x: "404",
-                    y: "116",
-                    text_anchor: "middle",
-                    fill: "#5e5d6b",
-                    font_family: "var(--font-mono)",
-                    font_size: "8.1",
-                    "1 intra · 1 inter thread"
+                g { id: "ox-n-s0", class: "anim-node",
+                    rect { x: "340", y: "82", width: "128", height: "44", rx: "11", fill: "#faf8f3", stroke: "#7b7296", stroke_width: "1.4" }
+                    text { x: "404", y: "101", text_anchor: "middle", fill: "#32323d", font_family: "var(--font-display)", font_size: "10.5", font_weight: "700", "ONNX Session #1" }
+                    text { x: "404", y: "116", text_anchor: "middle", fill: "#5e5d6b", font_family: "var(--font-mono)", font_size: "8.1", "1 intra · 1 inter thread" }
                 }
 
-                rect {
-                    x: "340",
-                    y: "136",
-                    width: "128",
-                    height: "44",
-                    rx: "11",
-                    fill: "#faf8f3",
-                    stroke: "#7b7296",
-                    stroke_width: "1.4",
-                }
-                text {
-                    x: "404",
-                    y: "155",
-                    text_anchor: "middle",
-                    fill: "#32323d",
-                    font_family: "var(--font-display)",
-                    font_size: "10.5",
-                    font_weight: "700",
-                    "ONNX Session #2"
-                }
-                text {
-                    x: "404",
-                    y: "170",
-                    text_anchor: "middle",
-                    fill: "#5e5d6b",
-                    font_family: "var(--font-mono)",
-                    font_size: "8.1",
-                    "1 intra · 1 inter thread"
+                g { id: "ox-n-s1", class: "anim-node",
+                    rect { x: "340", y: "136", width: "128", height: "44", rx: "11", fill: "#faf8f3", stroke: "#7b7296", stroke_width: "1.4" }
+                    text { x: "404", y: "155", text_anchor: "middle", fill: "#32323d", font_family: "var(--font-display)", font_size: "10.5", font_weight: "700", "ONNX Session #2" }
+                    text { x: "404", y: "170", text_anchor: "middle", fill: "#5e5d6b", font_family: "var(--font-mono)", font_size: "8.1", "1 intra · 1 inter thread" }
                 }
 
-                rect {
-                    x: "340",
-                    y: "190",
-                    width: "128",
-                    height: "44",
-                    rx: "11",
-                    fill: "#faf8f3",
-                    stroke: "#7b7296",
-                    stroke_width: "1.4",
-                }
-                text {
-                    x: "404",
-                    y: "209",
-                    text_anchor: "middle",
-                    fill: "#32323d",
-                    font_family: "var(--font-display)",
-                    font_size: "10.5",
-                    font_weight: "700",
-                    "ONNX Session #N"
-                }
-                text {
-                    x: "404",
-                    y: "224",
-                    text_anchor: "middle",
-                    fill: "#5e5d6b",
-                    font_family: "var(--font-mono)",
-                    font_size: "8.1",
-                    "Sized to CPU cores"
+                g { id: "ox-n-s2", class: "anim-node",
+                    rect { x: "340", y: "190", width: "128", height: "44", rx: "11", fill: "#faf8f3", stroke: "#7b7296", stroke_width: "1.4" }
+                    text { x: "404", y: "209", text_anchor: "middle", fill: "#32323d", font_family: "var(--font-display)", font_size: "10.5", font_weight: "700", "ONNX Session #N" }
+                    text { x: "404", y: "224", text_anchor: "middle", fill: "#5e5d6b", font_family: "var(--font-mono)", font_size: "8.1", "Sized to CPU cores" }
                 }
 
                 // Curves converging into Ranked Scores
-                path {
-                    d: "M 468 104 C 482 106, 488 128, 502 144",
-                    stroke: "#3f7c66",
-                    stroke_width: "1.7",
-                    stroke_linecap: "round",
-                }
-                path {
-                    d: "M 468 158 H 502",
-                    stroke: "#3f7c66",
-                    stroke_width: "1.7",
-                    stroke_linecap: "round",
-                }
-                path {
-                    d: "M 468 212 C 482 210, 488 188, 502 172",
-                    stroke: "#3f7c66",
-                    stroke_width: "1.7",
-                    stroke_linecap: "round",
+                path { id: "ox-p-out0", d: "M 468 104 C 482 106, 488 128, 502 144", stroke: "#3f7c66", stroke_width: "1.7", stroke_linecap: "round" }
+                path { id: "ox-p-out1", d: "M 468 158 H 502", stroke: "#3f7c66", stroke_width: "1.7", stroke_linecap: "round" }
+                path { id: "ox-p-out2", d: "M 468 212 C 482 210, 488 188, 502 172", stroke: "#3f7c66", stroke_width: "1.7", stroke_linecap: "round" }
+
+                g { id: "ox-n-out", class: "anim-node",
+                    rect { x: "504", y: "122", width: "108", height: "72", rx: "13", fill: "#e1ede7", stroke: "#3f7c66", stroke_width: "1.8" }
+                    text { x: "558", y: "150", text_anchor: "middle", fill: "#2c6350", font_family: "var(--font-display)", font_size: "11", font_weight: "700", "Ranked" }
+                    text { x: "558", y: "166", text_anchor: "middle", fill: "#2c6350", font_family: "var(--font-display)", font_size: "11", font_weight: "700", "Scores" }
+                    text { x: "558", y: "183", text_anchor: "middle", fill: "#3f7c66", font_family: "var(--font-mono)", font_size: "8.2", "Predictable tail" }
                 }
 
-                rect {
-                    x: "504",
-                    y: "122",
-                    width: "108",
-                    height: "72",
-                    rx: "13",
-                    fill: "#e1ede7",
-                    stroke: "#3f7c66",
-                    stroke_width: "1.8",
-                }
-                text {
-                    x: "558",
-                    y: "150",
-                    text_anchor: "middle",
-                    fill: "#2c6350",
-                    font_family: "var(--font-display)",
-                    font_size: "11",
-                    font_weight: "700",
-                    "Ranked"
-                }
-                text {
-                    x: "558",
-                    y: "166",
-                    text_anchor: "middle",
-                    fill: "#2c6350",
-                    font_family: "var(--font-display)",
-                    font_size: "11",
-                    font_weight: "700",
-                    "Scores"
-                }
-                text {
-                    x: "558",
-                    y: "183",
-                    text_anchor: "middle",
-                    fill: "#3f7c66",
-                    font_family: "var(--font-mono)",
-                    font_size: "8.2",
-                    "Predictable tail"
-                }
+                // Animated request packets (3 concurrent staggered waves)
+                g { id: "ox-pkt-0", opacity: "0", circle { r: "4.6", fill: "#3f7c66" } circle { r: "1.9", fill: "#ffffff" } }
+                g { id: "ox-pkt-1", opacity: "0", circle { r: "4.6", fill: "#d97c60" } circle { r: "1.9", fill: "#ffffff" } }
+                g { id: "ox-pkt-2", opacity: "0", circle { r: "4.6", fill: "#7b7296" } circle { r: "1.9", fill: "#ffffff" } }
 
-                // Bottom caption
                 text {
                     x: "320",
                     y: "282",

@@ -47,6 +47,13 @@ This repository serves two roles:
 - **Keep facts grounded:** Never invent GitHub repositories, fabricated metrics, or unverified links. All content reflects Aaron's real work history, benchmarks, and verified credentials.
 - **Keep `README.md` in sync:** When major career milestones change in `src/data.rs`, reflect them in `README.md` as well.
 
+### Blog Writing Style & Visuals
+- **Write with depth, context, and narrative flow:** Blog essays should NOT read like terse resume bullets or overly compressed summaries. Take the space to explain the *problem*, *why naive approaches break*, *mental models*, *concrete trade-offs*, *failure modes*, and *how the pieces fit together step by step* in a warm, thoughtful, first-person engineering voice.
+- **Use grounded concrete examples:** Walk readers through realistic request paths, code snippets (`rust`, `toml`, `shellsession`), and before/after comparisons so someone unfamiliar with the system genuinely learns the pattern — without leaking confidential employer data.
+- **Strict confidentiality boundary:** Never include Best Buy, AskBlue, AML, internal IPs/env names/buckets/keys, or exact internal P50/P95/TTFT/cost-per-turn dollar/cent figures inside blog posts. Discuss architectural patterns, reasoning, and relative improvements only.
+- **Add live animated SVG visuals where motion clarifies the concept:** Prefer handcrafted PlanetScale-style inline SVG + `requestAnimationFrame` + `getPointAtLength()` diagrams (with `IntersectionObserver` pause-offscreen, `prefers-reduced-motion` guard, and a **Pause / Play** button) for architecture flows, concurrency pools, caching lanes, and request/memory races. Keep purely language/type-system posts clean without forcing animations where they don't add intuition.
+- **Visual layout consistency:** Both the Blog landing index and the central article lane share a wide `980px` reading column, with Left (`Recent Posts`) and Right (`Reading Guide`) rails pushed outward on wide viewports for generous breathing room and seamless index-to-article transitions.
+
 ---
 
 ## 3. Design System
