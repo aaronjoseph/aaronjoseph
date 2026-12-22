@@ -53,12 +53,870 @@ fn cosine_vec4(a: [f32; 4], b: [f32; 4]) -> f32 {
     }
 }
 
+/// Visual notebook table comparing Raw IDs, One-Hot Vectors, and Dense Embeddings
+/// with inline SVG drawings and handwritten takeaways on the warm cream ruled sheet.
+#[component]
+fn EmbeddingComparisonNotebook() -> Element {
+    rsx! {
+        aside { class: "nb-sheet emb-cmp-sheet",
+            p { class: "emb-cmp-lead",
+                "Why not pass raw token IDs or one-hot vectors straight into the Transformer?"
+            }
+
+            div { class: "emb-cmp-table",
+                // Row 1: Raw Token IDs
+                div { class: "emb-cmp-row",
+                    div { class: "emb-cmp-col-title",
+                        span { class: "emb-cmp-num", "1." }
+                        div {
+                            div { class: "emb-cmp-name", "Raw Token IDs" }
+                            span { class: "emb-cmp-pill is-warn", "Broken math" }
+                        }
+                    }
+                    div { class: "emb-cmp-col-draw",
+                        svg {
+                            class: "emb-cmp-svg",
+                            view_box: "0 0 250 78",
+                            role: "img",
+                            "aria-label": "Number line showing blue (9) artificially closer to shoes (8) than boots (10)",
+                            // Number line
+                            line { x1: "16", y1: "46", x2: "234", y2: "46", stroke: "#848292", stroke_width: "1.6" }
+                            // Ticks & dots: red=6, shoes=8, blue=9, boots=10
+                            circle { cx: "36", cy: "46", r: "4.5", fill: "#d97c60" }
+                            text { x: "36", y: "64", text_anchor: "middle", font_size: "9.5", font_family: "var(--font-mono)", fill: "#4a4956", "red(6)" }
+
+                            circle { cx: "118", cy: "46", r: "5", fill: "#3f7c66" }
+                            text { x: "118", y: "64", text_anchor: "middle", font_size: "9.5", font_weight: "700", font_family: "var(--font-mono)", fill: "#2b6350", "shoes(8)" }
+
+                            circle { cx: "162", cy: "46", r: "4.5", fill: "#d97c60" }
+                            text { x: "162", y: "64", text_anchor: "middle", font_size: "9.5", font_family: "var(--font-mono)", fill: "#a84225", "blue(9)" }
+
+                            circle { cx: "208", cy: "46", r: "5", fill: "#3f7c66" }
+                            text { x: "208", y: "64", text_anchor: "middle", font_size: "9.5", font_weight: "700", font_family: "var(--font-mono)", fill: "#2b6350", "boots(10)" }
+
+                            // Fake closeness arcs
+                            path { d: "M 118 40 Q 140 18 162 40", fill: "none", stroke: "#c25d40", stroke_width: "1.6" }
+                            text { x: "140", y: "22", text_anchor: "middle", font_size: "9", font_weight: "700", font_family: "var(--font-mono)", fill: "#a84225", "dist = 1" }
+                            path { d: "M 118 39 Q 163 4 208 39", fill: "none", stroke: "#848292", stroke_width: "1.2", stroke_dasharray: "3 2" }
+                            text { x: "188", y: "14", text_anchor: "middle", font_size: "8.5", font_family: "var(--font-mono)", fill: "#6e6c7c", "dist = 2" }
+                        }
+                    }
+                    div { class: "emb-cmp-col-note",
+                        "IDs are just dictionary row numbers, not measurements. A linear layer thinks "
+                        code { class: "inline-code", "blue (9)" }
+                        " is closer to "
+                        code { class: "inline-code", "shoes (8)" }
+                        " than "
+                        code { class: "inline-code", "boots (10)" }
+                        " is — and that boots > red."
+                    }
+                }
+
+                // Row 2: One-Hot Vectors
+                div { class: "emb-cmp-row",
+                    div { class: "emb-cmp-col-title",
+                        span { class: "emb-cmp-num", "2." }
+                        div {
+                            div { class: "emb-cmp-name", "One-Hot Vectors" }
+                            span { class: "emb-cmp-pill is-warn", "Sparse & blind" }
+                        }
+                    }
+                    div { class: "emb-cmp-col-draw",
+                        svg {
+                            class: "emb-cmp-svg",
+                            view_box: "0 0 250 78",
+                            role: "img",
+                            "aria-label": "Orthogonal 90-degree axes showing dot(shoes, boots) = 0 with sparse one-hot slots",
+                            // 90-degree orthogonal vectors
+                            line { x1: "28", y1: "62", x2: "28", y2: "16", stroke: "#3f7c66", stroke_width: "2" }
+                            line { x1: "28", y1: "62", x2: "86", y2: "62", stroke: "#3f7c66", stroke_width: "2" }
+                            // Right-angle square marker
+                            path { d: "M 28 52 L 38 52 L 38 62", fill: "none", stroke: "#c25d40", stroke_width: "1.4" }
+                            text { x: "52", y: "48", font_size: "9", font_weight: "700", font_family: "var(--font-mono)", fill: "#a84225", "90°" }
+                            text { x: "34", y: "22", font_size: "9", font_weight: "700", font_family: "var(--font-mono)", fill: "#2b6350", "boots" }
+                            text { x: "88", y: "66", font_size: "9", font_weight: "700", font_family: "var(--font-mono)", fill: "#2b6350", "shoes" }
+
+                            // Sparse slots preview on the right
+                            rect { x: "118", y: "14", width: "120", height: "20", rx: "5", fill: "#faf8f3", stroke: "rgba(50,50,61,0.16)" }
+                            text { x: "178", y: "27", text_anchor: "middle", font_size: "9", font_family: "var(--font-mono)", fill: "#4a4956", "[0,0,…,1,0,0]" }
+                            rect { x: "118", y: "40", width: "120", height: "20", rx: "5", fill: "#faf8f3", stroke: "rgba(50,50,61,0.16)" }
+                            text { x: "178", y: "53", text_anchor: "middle", font_size: "9", font_family: "var(--font-mono)", fill: "#4a4956", "[0,0,…,0,0,1]" }
+                            text { x: "178", y: "73", text_anchor: "middle", font_size: "9.5", font_weight: "700", font_family: "var(--font-mono)", fill: "#a84225", "dot(shoes, boots) = 0" }
+                        }
+                    }
+                    div { class: "emb-cmp-col-note",
+                        "Removes fake ordering, but every word sits on its own 90° axis with "
+                        strong { "zero shared features" }
+                        " ("
+                        code { class: "inline-code", "dot = 0" }
+                        "). Worse, a real 50,000-word vocab wastes 50,000 mostly-zero floats per token."
+                    }
+                }
+
+                // Row 3: Dense Embeddings
+                div { class: "emb-cmp-row is-winner",
+                    div { class: "emb-cmp-col-title",
+                        span { class: "emb-cmp-num is-good", "3." }
+                        div {
+                            div { class: "emb-cmp-name", "Dense Embeddings" }
+                            span { class: "emb-cmp-pill is-good", "Used in Transformers" }
+                        }
+                    }
+                    div { class: "emb-cmp-col-draw",
+                        svg {
+                            class: "emb-cmp-svg",
+                            view_box: "0 0 250 78",
+                            role: "img",
+                            "aria-label": "Dense 2D space where shoes and boots point in the same direction while red and blue cluster together",
+                            // Axes
+                            line { x1: "16", y1: "42", x2: "234", y2: "42", stroke: "rgba(50,50,61,0.16)", stroke_dasharray: "3 3" }
+                            line { x1: "124", y1: "10", x2: "124", y2: "72", stroke: "rgba(50,50,61,0.16)", stroke_dasharray: "3 3" }
+                            // Footwear cluster (right)
+                            ellipse { cx: "194", cy: "28", rx: "34", ry: "16", fill: "rgba(63,124,102,0.16)" }
+                            line { x1: "124", y1: "42", x2: "190", y2: "24", stroke: "#3f7c66", stroke_width: "1.8" }
+                            line { x1: "124", y1: "42", x2: "184", y2: "31", stroke: "#3f7c66", stroke_width: "1.8" }
+                            circle { cx: "190", cy: "24", r: "4", fill: "#2b6350" }
+                            circle { cx: "184", cy: "31", r: "4", fill: "#2b6350" }
+                            text { x: "212", y: "22", font_size: "8.5", font_weight: "700", font_family: "var(--font-mono)", fill: "#2b6350", "shoes" }
+                            text { x: "210", y: "36", font_size: "8.5", font_weight: "700", font_family: "var(--font-mono)", fill: "#2b6350", "boots" }
+
+                            // Color cluster (left)
+                            ellipse { cx: "56", cy: "28", rx: "30", ry: "15", fill: "rgba(217,124,96,0.16)" }
+                            line { x1: "124", y1: "42", x2: "50", y2: "24", stroke: "#d97c60", stroke_width: "1.6" }
+                            line { x1: "124", y1: "42", x2: "60", y2: "31", stroke: "#d97c60", stroke_width: "1.6" }
+                            circle { cx: "50", cy: "24", r: "4", fill: "#c25d40" }
+                            circle { cx: "60", cy: "31", r: "4", fill: "#c25d40" }
+                            text { x: "30", y: "22", font_size: "8.5", font_weight: "700", font_family: "var(--font-mono)", fill: "#a84225", "red" }
+                            text { x: "30", y: "36", font_size: "8.5", font_weight: "700", font_family: "var(--font-mono)", fill: "#a84225", "blue" }
+
+                            text { x: "124", y: "72", text_anchor: "middle", font_size: "9.5", font_weight: "700", font_family: "var(--font-mono)", fill: "#2b6350", "cos(shoes, boots) ≈ +0.99" }
+                        }
+                    }
+                    div { class: "emb-cmp-col-note",
+                        code { class: "inline-code", "nn.Embedding(V, D)" }
+                        " maps each ID to a compact, trainable "
+                        code { class: "inline-code", "D" }
+                        "-float vector. Backprop pulls related words into similar directions so attention ("
+                        code { class: "inline-code", "Q @ Kᵀ" }
+                        ") can generalize."
+                    }
+                }
+            }
+
+            p { class: "emb-cmp-takeaway",
+                "Mental model: nn.Embedding(V, D) is identical to multiplying a one-hot vector by a [V, D] matrix — except it skips every multiplication by zero and just copies row id in O(D) time. Try dragging the Training slider below:"
+            }
+        }
+    }
+}
+
+/// Visual 2-card notebook box explaining the two subtle embedding gotchas with worked numbers:
+/// (1) static lookup means identical words get identical vectors until attention adds context,
+/// (2) padding_idx=0 does NOT stop <pad> from getting attention weight.
+#[component]
+fn EmbeddingGotchasNotebook() -> Element {
+    rsx! {
+        aside { class: "nb-sheet emb-gotcha-sheet",
+            p { class: "emb-cmp-lead",
+                "Two subtle embedding gotchas (with real numbers so they actually click):"
+            }
+
+            div { class: "emb-gotcha-grid",
+                // Gotcha 1: Static lookup (context comes later)
+                div { class: "emb-gotcha-card",
+                    div { class: "emb-gotcha-head",
+                        span { class: "emb-cmp-pill is-good", "Gotcha 1 · Static Lookup" }
+                        h4 { class: "emb-gotcha-title", "Same word → identical vector (no context yet)" }
+                    }
+                    p { class: "emb-gotcha-desc",
+                        "Suppose your input mentions "
+                        code { class: "inline-code", "red" }
+                        " twice — in "
+                        strong { "\"red shoes\"" }
+                        " and "
+                        strong { "\"red boots\"" }
+                        ". Because "
+                        code { class: "inline-code", "nn.Embedding" }
+                        " is just a table lookup on ID "
+                        code { class: "inline-code", "6" }
+                        ", both slots receive the exact same row:"
+                    }
+                    div { class: "emb-gotcha-trace",
+                        div { class: "emb-trace-line",
+                            span { class: "emb-trace-tag", "red (pos 0)" }
+                            span { class: "emb-trace-arrow", "→ W[6] →" }
+                            span { class: "emb-trace-vec", "[-0.74, +0.61, +0.22, …]" }
+                        }
+                        div { class: "emb-trace-line",
+                            span { class: "emb-trace-tag", "red (pos 3)" }
+                            span { class: "emb-trace-arrow", "→ W[6] →" }
+                            span { class: "emb-trace-vec", "[-0.74, +0.61, +0.22, …]" }
+                        }
+                    }
+                    p { class: "emb-gotcha-foot",
+                        "Context comes later: "
+                        strong { "Self-Attention (Section 4)" }
+                        " is the first layer that lets "
+                        code { class: "inline-code", "red" }
+                        " look at its neighbors and produce different contextual vectors."
+                    }
+                }
+
+                // Gotcha 2: Why padding_idx=0 still leaks without a mask
+                div { class: "emb-gotcha-card is-warn",
+                    div { class: "emb-gotcha-head",
+                        span { class: "emb-cmp-pill is-warn", "Gotcha 2 · The <pad> Trap" }
+                        h4 { class: "emb-gotcha-title", "padding_idx=0 does NOT make attention ignore <pad>" }
+                    }
+                    p { class: "emb-gotcha-desc",
+                        "Look at "
+                        code { class: "inline-code", "<pad>" }
+                        " at position 3 of "
+                        code { class: "inline-code", "[\"blue\", \"boots\", \"<eos>\", \"<pad>\"]" }
+                        ". Even though row 0 of "
+                        code { class: "inline-code", "W" }
+                        " is pinned to all zeros, the very next step adds Positional Encoding:"
+                    }
+                    div { class: "emb-gotcha-trace",
+                        div { class: "emb-trace-line",
+                            span { class: "emb-trace-tag", "1. W[0] (<pad>)" }
+                            span { class: "emb-trace-vec is-zero", "[ 0.00,  0.00,  0.00,  0.00, …]" }
+                        }
+                        div { class: "emb-trace-line",
+                            span { class: "emb-trace-tag", "2. + PE[pos=3]" }
+                            span { class: "emb-trace-vec", "[+0.14, -0.99, +0.03, +1.00, …]" }
+                        }
+                        div { class: "emb-trace-line is-alert",
+                            span { class: "emb-trace-tag", "3. Entering Attn" }
+                            span { class: "emb-trace-vec is-hot", "[+0.14, -0.99, +0.03, +1.00, …]  ≠ 0!" }
+                        }
+                    }
+                    p { class: "emb-gotcha-foot",
+                        "And even if a dot product were "
+                        code { class: "inline-code", "0" }
+                        ", "
+                        code { class: "inline-code", "exp(0) = 1" }
+                        " still gets nonzero softmax weight. Only an explicit "
+                        strong { "padding mask (−∞)" }
+                        " forces "
+                        code { class: "inline-code", "exp(−∞) = 0" }
+                        "."
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Visual + Interactive notebook card for Section 3 explaining the Even (sin), Odd (cos), and Combined
+/// Positional Encoding formulas + the Vaswani et al. (§3.5) clock-hand rotation + live PE calculator.
+#[component]
+fn PositionalEncodingNotebook() -> Element {
+    let mut sel_pos = use_signal(|| 2usize); // default: pos=2 ("shoes")
+    let mut sel_pair = use_signal(|| 0usize); // pair i in 0..D/2 (2i = even, 2i+1 = odd)
+    let mut d_val = use_signal(|| 16usize); // 4, 8, 16, 64
+    let mut base_val = use_signal(|| 10_000.0_f64); // 100, 1000, 10000, 100000
+    let mut pe_playing = use_signal(|| false);
+
+    // Optional Play stepper cycling through pos = 0 -> 1 -> 2 -> 3
+    use_effect(move || {
+        if pe_playing() {
+            spawn(async move {
+                loop {
+                    let mut t = document::eval("setTimeout(() => dioxus.send(true), 1700);");
+                    let _ = t.recv::<bool>().await;
+                    if !pe_playing() {
+                        break;
+                    }
+                    let next = (sel_pos() + 1) % 4;
+                    sel_pos.set(next);
+                }
+            });
+        }
+    });
+
+    // Row 0 tokens ("red running shoes <eos>") referencing the exact same EMB_VOCAB table from Section 2
+    let row0_ids: [usize; 4] = [6, 7, 8, 2];
+
+    let d = d_val();
+    let max_pairs = (d / 2).min(8);
+    let pair_i = sel_pair().min(max_pairs.saturating_sub(1));
+    let pos = sel_pos();
+    let base = base_val();
+
+    // Compute ALL pairs simultaneously (just like the real Transformer does for PE[pos, :])
+    // (i, even_dim, odd_dim, denom, angle, sin_val, cos_val)
+    let all_pairs: Vec<(usize, usize, usize, f64, f64, f64, f64)> = (0..max_pairs)
+        .map(|pi| {
+            let e_dim = 2 * pi;
+            let o_dim = 2 * pi + 1;
+            let denom = base.powf((e_dim as f64) / (d as f64));
+            let ang = (pos as f64) / denom;
+            (pi, e_dim, o_dim, denom, ang, ang.sin(), ang.cos())
+        })
+        .collect();
+
+    let even_dim = 2 * pair_i;
+    let odd_dim = 2 * pair_i + 1;
+    let omega = 1.0_f64 / base.powf((even_dim as f64) / (d as f64));
+    let angle = (pos as f64) * omega;
+    let pe_even = angle.sin();
+    let pe_odd = angle.cos();
+
+    let tok_id = row0_ids[pos];
+    let tok_meta = &EMB_VOCAB[tok_id];
+    let tok_word = tok_meta.word;
+    // Pull exact trained W[tok_id] coordinates from Section 2's EMB_VOCAB (wrapping across d0..d3 for d4..d15)
+    let w_at = |dim: usize| tok_meta.end[dim % 4] as f64;
+    let w_even = w_at(even_dim);
+    let w_odd = w_at(odd_dim);
+    let w_d0 = w_at(0);
+    let w_d1 = w_at(1);
+
+    let sqrt_d = (d as f64).sqrt();
+    let scaled_even = sqrt_d * w_even;
+    let scaled_odd = sqrt_d * w_odd;
+    let combined_even = scaled_even + pe_even;
+    let combined_odd = scaled_odd + pe_odd;
+
+    let pe0_sin = all_pairs[0].5;
+    let pe0_cos = all_pairs[0].6;
+    let scaled_d0 = sqrt_d * w_d0;
+    let scaled_d1 = sqrt_d * w_d1;
+    let out_d0 = scaled_d0 + pe0_sin;
+    let out_d1 = scaled_d1 + pe0_cos;
+
+    // Build smooth SVG polylines for sin(x * omega) and cos(x * omega) over x in [0, 3.2]
+    let x_left = 36.0_f64;
+    let x_right = 336.0_f64;
+    let y_mid = 66.0_f64;
+    let y_amp = 42.0_f64;
+    let mut sin_pts = String::new();
+    let mut cos_pts = String::new();
+    for step in 0..=64 {
+        let p = (step as f64) * 3.0 / 64.0;
+        let x = x_left + (p / 3.0) * (x_right - x_left);
+        let ys = y_mid - (p * omega).sin() * y_amp;
+        let yc = y_mid - (p * omega).cos() * y_amp;
+        if step > 0 {
+            sin_pts.push(' ');
+            cos_pts.push(' ');
+        }
+        sin_pts.push_str(&format!("{x:.1},{ys:.1}"));
+        cos_pts.push_str(&format!("{x:.1},{yc:.1}"));
+    }
+
+    let sel_x = x_left + ((pos as f64) / 3.0) * (x_right - x_left);
+    let sel_ys = y_mid - pe_even * y_amp;
+    let sel_yc = y_mid - pe_odd * y_amp;
+
+    rsx! {
+        aside { class: "nb-sheet pe-nb-sheet",
+            p { class: "emb-cmp-lead",
+                "How Sinusoidal Positional Encoding works — and why sin & cos come in pairs (Vaswani et al., §3.5):"
+            }
+
+            // 3 Formula Tiles: Even, Odd, Combined
+            div { class: "pe-eq-grid",
+                div { class: "pe-eq-card",
+                    div { class: "pe-eq-head",
+                        span { class: "emb-cmp-pill is-good", "Even feature · 2i" }
+                        span { class: "pe-slice-tag", "pe[:, 0::2]" }
+                    }
+                    div { class: "pe-eq-math",
+                        span { class: "math-var", "PE" } sub { "(pos, 2i)" }
+                        span { class: "math-op", " = sin( " }
+                        span { class: "math-var", "pos" }
+                        " / 10000" sup { "2i/D" }
+                        span { class: "math-op", " )" }
+                    }
+                    p { class: "pe-eq-note",
+                        "Fills all even coordinates ("
+                        code { class: "inline-code", "d0, d2, …, d14" }
+                        ") with sine waves of decreasing frequency."
+                    }
+                }
+
+                div { class: "pe-eq-card",
+                    div { class: "pe-eq-head",
+                        span { class: "emb-cmp-pill is-warn", "Odd feature · 2i+1" }
+                        span { class: "pe-slice-tag", "pe[:, 1::2]" }
+                    }
+                    div { class: "pe-eq-math",
+                        span { class: "math-var", "PE" } sub { "(pos, 2i+1)" }
+                        span { class: "math-op", " = cos( " }
+                        span { class: "math-var", "pos" }
+                        " / 10000" sup { "2i/D" }
+                        span { class: "math-op", " )" }
+                    }
+                    p { class: "pe-eq-note",
+                        "Pairs every sine with a matching cosine at the exact same frequency "
+                        code { class: "inline-code", "ωᵢ" }
+                        " on odd coordinates ("
+                        code { class: "inline-code", "d1, d3, …, d15" }
+                        ")."
+                    }
+                }
+
+                div { class: "pe-eq-card is-combined",
+                    div { class: "pe-eq-head",
+                        span { class: "emb-cmp-pill is-good", "Combined Token + Pos" }
+                        span { class: "pe-slice-tag", "Layer 1 input" }
+                    }
+                    div { class: "pe-eq-math",
+                        span { class: "math-var", "x" } sub { "(b, pos)" }
+                        span { class: "math-op", " = √" }
+                        span { class: "math-var", "D" }
+                        span { class: "math-op", " · " }
+                        span { class: "math-var", "W" }
+                        "["
+                        span { class: "math-var", "src" } sub { "b,pos" }
+                        "] + "
+                        span { class: "math-var", "PE" } sub { "pos" }
+                    }
+                    p { class: "pe-eq-note",
+                        "Scaling by "
+                        code { class: "inline-code", "√D = 4" }
+                        " keeps small learned word embeddings from being drowned out by "
+                        code { class: "inline-code", "[-1, +1]" }
+                        " waves."
+                    }
+                }
+            }
+
+            // === INTERACTIVE PE CALCULATOR & FULL 16-SLOT VECTOR VIEW ===
+            div { class: "pe-lab-card",
+                div { class: "pe-lab-top",
+                    span { class: "tf-card-title", "Interactive PE Explorer · Row 0 (\"red running shoes <eos>\")" }
+                    div { class: "tf-flow-controls tf-fixed-ctrls",
+                        button {
+                            class: "anim-ctrl-btn",
+                            r#type: "button",
+                            onclick: move |_| {
+                                pe_playing.set(false);
+                                sel_pos.set((sel_pos() + 3) % 4);
+                            },
+                            "← Prev"
+                        }
+                        button {
+                            class: "anim-ctrl-btn is-primary-ctrl",
+                            r#type: "button",
+                            onclick: move |_| pe_playing.toggle(),
+                            if pe_playing() { "❚❚ Pause" } else { "▶ Play" }
+                        }
+                        button {
+                            class: "anim-ctrl-btn",
+                            r#type: "button",
+                            onclick: move |_| {
+                                pe_playing.set(false);
+                                sel_pos.set((sel_pos() + 1) % 4);
+                            },
+                            "Next →"
+                        }
+                    }
+                }
+
+                // Inline Preceding Input -> + PE[pos] -> Next Output pipeline strip
+                div { class: "pe-io-strip",
+                    div { class: "pe-io-card",
+                        span { class: "pe-io-tag", "1. From §2 Table · W[{tok_id}]" }
+                        div { class: "pe-io-title", "W[{tok_word}] = [{w_d0:+.2}, {w_d1:+.2}, …]" }
+                        div { class: "pe-io-vec", "× √{d} → [{scaled_d0:+.2}, {scaled_d1:+.2}, …, d{d - 1}]" }
+                    }
+                    span { class: "pe-io-op", "+" }
+                    div { class: "pe-io-card is-mid",
+                        span { class: "pe-io-tag", "2. Full PE[pos={pos}] Row" }
+                        div { class: "pe-io-title", "All {max_pairs} pairs ({d} floats at once)" }
+                        div { class: "pe-io-vec", "[{pe0_sin:+.2}, {pe0_cos:+.2}, …, d{d - 1}]" }
+                    }
+                    span { class: "pe-io-op", "=" }
+                    div { class: "pe-io-card is-out",
+                        span { class: "pe-io-tag", "3. Next Output (into §4 Attn)" }
+                        div { class: "pe-io-title", "x[0, {pos}, :] ({tok_word})" }
+                        div { class: "pe-io-vec", "[{out_d0:+.2}, {out_d1:+.2}, …, d{d - 1}]" }
+                    }
+                }
+
+                // Controls row: Token (pos), Width (D), Base
+                div { class: "pe-ctrl-grid",
+                    div { class: "pe-ctrl-group",
+                        span { class: "pe-ctrl-lbl", "Token (pos):" }
+                        div { class: "pe-btn-row",
+                            for (p_idx, &tid) in row0_ids.iter().enumerate() {
+                                {
+                                    let word = EMB_VOCAB[tid].word;
+                                    rsx! {
+                                        button {
+                                            key: "pe-pos-{p_idx}",
+                                            r#type: "button",
+                                            class: if pos == p_idx { "tf-tok-btn is-selected" } else { "tf-tok-btn" },
+                                            onclick: move |_| {
+                                                pe_playing.set(false);
+                                                sel_pos.set(p_idx);
+                                            },
+                                            "{word} ({p_idx})"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    div { class: "pe-ctrl-group",
+                        span { class: "pe-ctrl-lbl", "Width D:" }
+                        div { class: "pe-btn-row",
+                            for dv in [4usize, 8, 16, 64] {
+                                button {
+                                    key: "pe-d-{dv}",
+                                    r#type: "button",
+                                    class: if d == dv { "pe-mini-btn is-active" } else { "pe-mini-btn" },
+                                    onclick: move |_| {
+                                        d_val.set(dv);
+                                        if sel_pair() >= (dv / 2).min(8) {
+                                            sel_pair.set(0);
+                                        }
+                                    },
+                                    "{dv}"
+                                }
+                            }
+                        }
+                    }
+
+                    div { class: "pe-ctrl-group",
+                        span { class: "pe-ctrl-lbl", "Base:" }
+                        div { class: "pe-btn-row",
+                            for (blbl, bnum) in [("100", 100.0_f64), ("1k", 1_000.0), ("10k", 10_000.0), ("100k", 100_000.0)] {
+                                button {
+                                    key: "pe-b-{blbl}",
+                                    r#type: "button",
+                                    class: if (base - bnum).abs() < 1.0 { "pe-mini-btn is-active" } else { "pe-mini-btn" },
+                                    onclick: move |_| base_val.set(bnum),
+                                    "{blbl}"
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Live calculation table showing ALL pairs (i=0..D/2-1) filling PE[pos] together
+                div { class: "pe-fullrow-wrap",
+                    div { class: "pe-fullrow-head",
+                        span { class: "pe-ctrl-lbl", "Full PE[pos={pos}] table ({max_pairs} pairs = {max_pairs * 2} floats computed together — click any row to inspect its wave):" }
+                    }
+                    div { class: "tf-table-scroll",
+                        table { class: "pe-calc-table",
+                            thead {
+                                tr {
+                                    th { "Pair i" }
+                                    th { "Slots (2i, 2i+1)" }
+                                    th { "Denom ({base:.0}^(2i/{d}))" }
+                                    th { "Angle θ = pos / denom" }
+                                    th { "sin(θ) · even" }
+                                    th { "cos(θ) · odd" }
+                                }
+                            }
+                            tbody {
+                                for (pi, e_dim, o_dim, denom, ang, sv, cv) in all_pairs.iter().copied() {
+                                    {
+                                        let is_cur = pi == pair_i;
+                                        let denom_str = if denom >= 100.0 {
+                                            format!("{denom:.0}")
+                                        } else if denom >= 10.0 {
+                                            format!("{denom:.1}")
+                                        } else {
+                                            format!("{denom:.2}")
+                                        };
+                                        rsx! {
+                                            tr {
+                                                key: "pe-tr-{pi}",
+                                                class: if is_cur { "is-selected" } else { "" },
+                                                onclick: move |_| sel_pair.set(pi),
+                                                td { class: "pe-td-i", "i = {pi}" }
+                                                td { "d{e_dim}, d{o_dim}" }
+                                                td { "{denom_str}" }
+                                                td { "{ang:.4}" }
+                                                td { class: "pe-td-sin", "{sv:+.4}" }
+                                                td { class: "pe-td-cos", "{cv:+.4}" }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Live Formula -> Substituted Values -> Result breakdown right below selection
+                div { class: "pe-subst-box",
+                    div { class: "pe-subst-active",
+                        "Inspecting pair "
+                        code { class: "inline-code", "i = {pair_i} (d{even_dim}, d{odd_dim})" }
+                        " of "
+                        code { class: "inline-code", "pos = {pos} ({tok_word})" }
+                        " · "
+                        code { class: "inline-code", "W[{tok_id}] (from §2): d{even_dim}={w_even:+.2}, d{odd_dim}={w_odd:+.2}" }
+                    }
+
+                    div { class: "pe-subst-row is-even",
+                        div { class: "pe-subst-step", "Even (d{even_dim})" }
+                        div { class: "pe-subst-formula",
+                            "PE(pos, 2i) = sin( pos / base^(2i / D) )"
+                        }
+                        div { class: "pe-subst-plugged",
+                            "→ sin( {pos} / {base:.0}^({even_dim}/{d}) ) = sin({angle:.4})"
+                        }
+                        div { class: "pe-subst-res", "= {pe_even:+.4}" }
+                    }
+
+                    div { class: "pe-subst-row is-odd",
+                        div { class: "pe-subst-step", "Odd (d{odd_dim})" }
+                        div { class: "pe-subst-formula",
+                            "PE(pos, 2i+1) = cos( pos / base^(2i / D) )"
+                        }
+                        div { class: "pe-subst-plugged",
+                            "→ cos( {pos} / {base:.0}^({even_dim}/{d}) ) = cos({angle:.4})"
+                        }
+                        div { class: "pe-subst-res", "= {pe_odd:+.4}" }
+                    }
+
+                    div { class: "pe-subst-row is-sum",
+                        div { class: "pe-subst-step", "Combined (d{even_dim})" }
+                        div { class: "pe-subst-formula",
+                            "x[pos, 2i] = √D · W[{tok_word}][d{even_dim}] + PE(pos, 2i)"
+                        }
+                        div { class: "pe-subst-plugged",
+                            "→ √{d} · ({w_even:+.2}) + ({pe_even:+.2}) = {scaled_even:+.2} + ({pe_even:+.2})"
+                        }
+                        div { class: "pe-subst-res", "= {combined_even:+.2}" }
+                    }
+
+                    div { class: "pe-subst-row is-sum",
+                        div { class: "pe-subst-step", "Combined (d{odd_dim})" }
+                        div { class: "pe-subst-formula",
+                            "x[pos, 2i+1] = √D · W[{tok_word}][d{odd_dim}] + PE(pos, 2i+1)"
+                        }
+                        div { class: "pe-subst-plugged",
+                            "→ √{d} · ({w_odd:+.2}) + ({pe_odd:+.2}) = {scaled_odd:+.2} + ({pe_odd:+.2})"
+                        }
+                        div { class: "pe-subst-res", "= {combined_odd:+.2}" }
+                    }
+                }
+
+                // Live Wave Plot across all 4 tokens
+                div { class: "pe-wave-box",
+                    div { class: "pe-wave-legend",
+                        span { class: "tf-leg-item", span { class: "tf-dot", style: "background:#2b6350" } "sin (even d{even_dim})" }
+                        span { class: "tf-leg-item", span { class: "tf-dot", style: "background:#c25d40" } "cos (odd d{odd_dim})" }
+                    }
+                    svg {
+                        class: "pe-wave-svg",
+                        view_box: "0 0 364 136",
+                        role: "img",
+                        "aria-label": "Live sinusoidal wave plot across token positions 0 to 3",
+                        // Horizontal guide lines (+1, 0, -1)
+                        line { x1: "36", y1: "24", x2: "336", y2: "24", stroke: "rgba(50,50,61,0.1)", stroke_dasharray: "3 3" }
+                        line { x1: "36", y1: "66", x2: "336", y2: "66", stroke: "rgba(50,50,61,0.22)" }
+                        line { x1: "36", y1: "108", x2: "336", y2: "108", stroke: "rgba(50,50,61,0.1)", stroke_dasharray: "3 3" }
+                        text { x: "28", y: "27", text_anchor: "end", font_size: "9", font_family: "var(--font-mono)", fill: "#6e6c7c", "+1" }
+                        text { x: "28", y: "69", text_anchor: "end", font_size: "9", font_family: "var(--font-mono)", fill: "#6e6c7c", "0" }
+                        text { x: "28", y: "111", text_anchor: "end", font_size: "9", font_family: "var(--font-mono)", fill: "#6e6c7c", "-1" }
+
+                        // Selected pos vertical marker
+                        line {
+                            x1: "{sel_x:.1}", y1: "18", x2: "{sel_x:.1}", y2: "114",
+                            stroke: "rgba(63,124,102,0.45)", stroke_width: "1.6", stroke_dasharray: "4 3"
+                        }
+
+                        // Curves
+                        polyline { points: "{sin_pts}", fill: "none", stroke: "#2b6350", stroke_width: "2.2" }
+                        polyline { points: "{cos_pts}", fill: "none", stroke: "#c25d40", stroke_width: "2", stroke_dasharray: "5 3" }
+
+                        // Token position ticks & clickable markers
+                        for (p_idx, &tid) in row0_ids.iter().enumerate() {
+                            {
+                                let word = EMB_VOCAB[tid].word;
+                                let px = x_left + ((p_idx as f64) / 3.0) * (x_right - x_left);
+                                let is_cur = p_idx == pos;
+                                rsx! {
+                                    g { key: "ptick-{p_idx}", style: "cursor: pointer;", onclick: move |_| { pe_playing.set(false); sel_pos.set(p_idx); },
+                                        line { x1: "{px:.1}", y1: "108", x2: "{px:.1}", y2: "114", stroke: "#6e6c7c", stroke_width: "1.2" }
+                                        text {
+                                            x: "{px:.1}", y: "128", text_anchor: "middle",
+                                            font_size: "9.5", font_family: "var(--font-mono)",
+                                            font_weight: if is_cur { "700" } else { "500" },
+                                            fill: if is_cur { "#2b6350" } else { "#6e6c7c" },
+                                            "{word}({p_idx})"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Active sin & cos dots at selected pos
+                        circle { cx: "{sel_x:.1}", cy: "{sel_ys:.1}", r: "5", fill: "#2b6350", stroke: "#ffffff", stroke_width: "1.5" }
+                        circle { cx: "{sel_x:.1}", cy: "{sel_yc:.1}", r: "5", fill: "#c25d40", stroke: "#ffffff", stroke_width: "1.5" }
+                    }
+                }
+            }
+
+            // Why two formulas? Clock-hand SVG + 2x2 linear rotation explanation
+            div { class: "pe-why-grid",
+                div { class: "pe-clock-box",
+                    svg {
+                        class: "pe-clock-svg",
+                        view_box: "0 0 320 132",
+                        role: "img",
+                        "aria-label": "Fast and slow 2D clock hands showing how pairing sin and cos turns a +k token shift into a fixed rotation angle",
+                        // Fast Clock (d0, d1)
+                        circle { cx: "78", cy: "62", r: "40", fill: "#faf8f3", stroke: "rgba(63,124,102,0.35)", stroke_width: "1.5" }
+                        line { x1: "38", y1: "62", x2: "118", y2: "62", stroke: "rgba(50,50,61,0.12)", stroke_dasharray: "3 2" }
+                        line { x1: "78", y1: "22", x2: "78", y2: "102", stroke: "rgba(50,50,61,0.12)", stroke_dasharray: "3 2" }
+                        // pos hand
+                        line { x1: "78", y1: "62", x2: "106", y2: "42", stroke: "#3f7c66", stroke_width: "2.2", stroke_linecap: "round" }
+                        circle { cx: "106", cy: "42", r: "3.5", fill: "#2b6350" }
+                        // pos+k rotated hand
+                        line { x1: "78", y1: "62", x2: "98", y2: "90", stroke: "#d97c60", stroke_width: "2.2", stroke_linecap: "round" }
+                        circle { cx: "98", cy: "90", r: "3.5", fill: "#a84225" }
+                        // rotation arc
+                        path { d: "M 96 50 A 20 20 0 0 1 92 78", fill: "none", stroke: "#a84225", stroke_width: "1.4", stroke_dasharray: "3 2" }
+                        text { x: "103", y: "66", font_size: "8.5", font_weight: "700", font_family: "var(--font-mono)", fill: "#a84225", "+ω₀k" }
+                        text { x: "78", y: "117", text_anchor: "middle", font_size: "9.5", font_weight: "700", font_family: "var(--font-mono)", fill: "#2b6350", "Fast clock (d0, d1)" }
+                        text { x: "78", y: "129", text_anchor: "middle", font_size: "8.5", fill: "#6e6c7c", "separates nearby words" }
+
+                        // Slow Clock (d14, d15)
+                        circle { cx: "238", cy: "62", r: "40", fill: "#faf8f3", stroke: "rgba(123,114,150,0.35)", stroke_width: "1.5" }
+                        line { x1: "198", y1: "62", x2: "278", y2: "62", stroke: "rgba(50,50,61,0.12)", stroke_dasharray: "3 2" }
+                        line { x1: "238", y1: "22", x2: "238", y2: "102", stroke: "rgba(50,50,61,0.12)", stroke_dasharray: "3 2" }
+                        // pos hand
+                        line { x1: "238", y1: "62", x2: "268", y2: "46", stroke: "#6b5c8c", stroke_width: "2.2", stroke_linecap: "round" }
+                        circle { cx: "268", cy: "46", r: "3.5", fill: "#5b4c7a" }
+                        // pos+k small rotation
+                        line { x1: "238", y1: "62", x2: "273", y2: "56", stroke: "#d97c60", stroke_width: "2.2", stroke_linecap: "round" }
+                        circle { cx: "273", cy: "56", r: "3.5", fill: "#a84225" }
+                        text { x: "238", y: "117", text_anchor: "middle", font_size: "9.5", font_weight: "700", font_family: "var(--font-mono)", fill: "#5b4c7a", "Slow clock (d14, d15)" }
+                        text { x: "238", y: "129", text_anchor: "middle", font_size: "8.5", fill: "#6e6c7c", "tracks long-range distance" }
+                    }
+                }
+
+                div { class: "pe-why-body",
+                    h4 { class: "emb-gotcha-title", "Why does the paper need BOTH sin and cos?" }
+                    p { class: "emb-gotcha-desc",
+                        "Vaswani et al. (§3.5) wanted "
+                        code { class: "inline-code", "PE(pos + k)" }
+                        " to be a "
+                        strong { "linear function" }
+                        " of "
+                        code { class: "inline-code", "PE(pos)" }
+                        " for any fixed relative offset "
+                        code { class: "inline-code", "k" }
+                        " (e.g., \"2 words ahead\"). With a single "
+                        code { class: "inline-code", "sin" }
+                        " wave, you lose direction (the same height occurs going up and going down). Pairing "
+                        code { class: "inline-code", "(sin, cos)" }
+                        " turns each pair into a 2D clock hand where shifting by "
+                        code { class: "inline-code", "+k" }
+                        " is just a pure 2×2 rotation depending "
+                        strong { "only on k" }
+                        " — never on "
+                        code { class: "inline-code", "pos" }
+                        ":"
+                    }
+                    div { class: "pe-rot-pill",
+                        "[sin(ω(pos+k)), cos(ω(pos+k))]ᵀ = Rot(ω·k) · [sin(ω·pos), cos(ω·pos)]ᵀ"
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Interactive Token Embedding Table + 2D Vector Space + Training Slider lab.
 #[component]
 fn TokenEmbeddingLab() -> Element {
     let mut progress = use_signal(|| 100u32);
     let mut selected_id = use_signal(|| 8usize);
     let mut selected_cell = use_signal(|| Some((0usize, 2usize)));
+    let mut ext_paused = use_signal(|| false);
+
+    use_effect(move || {
+        document::eval(
+            r#"
+            (function() {
+                const root = document.getElementById('tf-extrude-visual');
+                if (!root || root.dataset.bound === '1') return;
+                root.dataset.bound = '1';
+
+                const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+                const pathTop = root.querySelector('#tf-ext-path-top');
+                const pathBot = root.querySelector('#tf-ext-path-bot');
+                const pktTop = root.querySelector('#tf-ext-pkt-top');
+                const pktBot = root.querySelector('#tf-ext-pkt-bot');
+                const badge = root.querySelector('#tf-ext-phase');
+                if (!pathTop || !pathBot || !pktTop || !pktBot) return;
+
+                const cycleMs = 3800;
+
+                const render = (p) => {
+                    const totalLen = pathTop.getTotalLength();
+                    if (!totalLen) return;
+                    const dist = p * totalLen;
+                    const ptT = pathTop.getPointAtLength(dist);
+                    const ptB = pathBot.getPointAtLength(dist);
+                    pktTop.setAttribute('transform', `translate(${ptT.x.toFixed(1)} ${ptT.y.toFixed(1)})`);
+                    pktBot.setAttribute('transform', `translate(${ptB.x.toFixed(1)} ${ptB.y.toFixed(1)})`);
+
+                    const split = Math.abs(ptT.y - ptB.y) > 1.5;
+                    pktBot.style.opacity = split ? '1' : '0';
+
+                    if (badge) {
+                        if (p < 0.22) badge.textContent = '1. Read scalar ID from src[b, s]';
+                        else if (p < 0.62) badge.textContent = '2. Look up row W[id] (16 floats)';
+                        else badge.textContent = '3. Extrude into depth D = 16';
+                    }
+                };
+
+                if (reduced) {
+                    render(0.75);
+                    return;
+                }
+
+                let inView = true;
+                let elapsed = 0;
+                let lastTs = 0;
+
+                const step = (ts) => {
+                    if (!document.body.contains(root)) return;
+                    if (!lastTs) lastTs = ts;
+                    const dt = Math.min(64, ts - lastTs);
+                    lastTs = ts;
+                    if (root.dataset.paused !== '1' && inView) {
+                        elapsed = (elapsed + dt) % cycleMs;
+                        render(elapsed / cycleMs);
+                    }
+                    requestAnimationFrame(step);
+                };
+
+                if ('IntersectionObserver' in window) {
+                    const io = new IntersectionObserver((entries) => {
+                        entries.forEach((e) => { inView = e.isIntersecting; });
+                    }, { threshold: 0.1 });
+                    io.observe(root);
+                }
+
+                render(0.0);
+                requestAnimationFrame(step);
+            })();
+            "#,
+        );
+    });
+
+    use_effect(move || {
+        let p = if ext_paused() { "1" } else { "0" };
+        let js = format!(
+            "const r = document.getElementById('tf-extrude-visual'); if (r) r.dataset.paused = '{p}';"
+        );
+        document::eval(&js);
+    });
 
     let t = (progress() as f32) / 100.0;
     let step = (t * 250.0).round() as u32;
@@ -94,32 +952,30 @@ fn TokenEmbeddingLab() -> Element {
 
     rsx! {
         div { class: "nb-sheet tf-lab-sheet",
-            div { class: "nb-sheet-head tf-lab-head",
-                span { class: "nb-stamp", "Interactive Lab · nn.Embedding(V=11, D=16, padding_idx=0)" }
-                div { class: "tf-slider-wrap",
-                    label { class: "tf-slider-lbl", r#for: "tf-train-slider", "Training" }
-                    input {
-                        id: "tf-train-slider",
-                        class: "tf-slider",
-                        r#type: "range",
-                        min: "0",
-                        max: "100",
-                        value: "{progress()}",
-                        oninput: move |e| {
-                            if let Ok(v) = e.value().parse::<u32>() {
-                                progress.set(v);
-                            }
-                        },
-                    }
-                    span { class: "tf-step-pill", "Step {step} · {phase}" }
-                }
+            p { class: "emb-cmp-lead",
+                "Interactive Embedding Lab — click any token in src and drag Training to watch vectors cluster:"
             }
-
-            // Batch token selector
+            // Batch token selector + Training slider on the same row
             div { class: "tf-batch-box",
                 div { class: "tf-batch-meta",
                     span { "Click any token in src [2, 4] → x_tokens [2, 4, D]" }
-                    span { class: "tf-mono-hint", "d0 & d1 drive the 2D plot" }
+                    div { class: "tf-slider-wrap",
+                        label { class: "tf-slider-lbl", r#for: "tf-train-slider", "Training" }
+                        input {
+                            id: "tf-train-slider",
+                            class: "tf-slider",
+                            r#type: "range",
+                            min: "0",
+                            max: "100",
+                            value: "{progress()}",
+                            oninput: move |e| {
+                                if let Ok(v) = e.value().parse::<u32>() {
+                                    progress.set(v);
+                                }
+                            },
+                        }
+                        span { class: "tf-step-pill", "Step {step} · {phase}" }
+                    }
                 }
                 for (r, row_ids) in batch.iter().enumerate() {
                     div { key: "brow-{r}", class: "tf-batch-row",
@@ -148,12 +1004,314 @@ fn TokenEmbeddingLab() -> Element {
                 }
             }
 
+            // Live 2D -> 3D Tensor Shape Extrusion Visual: why [2, 4] becomes [2, 4, D]
+            {
+                let (sel_r, sel_c) = selected_cell().unwrap_or((0, 2));
+                let sel_cell_id = batch[sel_r][sel_c];
+                let sel_cell_tok = &EMB_VOCAB[sel_cell_id];
+                let sel_cell_vec = vec_by_id(sel_cell_id);
+                let live_vec_preview = format!(
+                    "[{:+.2}, {:+.2}, {:+.2}, …, d15]",
+                    sel_cell_vec[0], sel_cell_vec[1], sel_cell_vec[2]
+                );
+                let slice_fills = ["#3f7c66", "#4f8d77", "#67a18c", "#86baa7"];
+                let slice_labels = ["d0", "d1", "d2", "…d15"];
+                let src_cx = 46 + sel_c * 40 + 19;
+                let src_cy = 68 + sel_r * 36 + 17;
+                let dst_x0 = 468 + sel_c * 40 + 19;
+                let dst_y0 = 86 + sel_r * 36 + 17;
+                let dst_x3 = dst_x0 + 60;
+                let dst_y3 = dst_y0 - 30;
+                // Symmetric dual paths: split around top & bottom rounded borders of the lookup box (x=230..414, y=70..138, rx=11)
+                let ext_path_top = format!(
+                    "M {src_cx} {src_cy} L 230 104 L 230 81 A 11 11 0 0 1 241 70 L 403 70 A 11 11 0 0 1 414 81 L 414 104 L {dst_x0} {dst_y0} L {dst_x3} {dst_y3}"
+                );
+                let ext_path_bot = format!(
+                    "M {src_cx} {src_cy} L 230 104 L 230 127 A 11 11 0 0 0 241 138 L 403 138 A 11 11 0 0 0 414 127 L 414 104 L {dst_x0} {dst_y0} L {dst_x3} {dst_y3}"
+                );
+
+                rsx! {
+                    div { id: "tf-extrude-visual", class: "tf-card tf-shape-card",
+                        div { class: "tf-card-head",
+                            span { class: "tf-card-title", "Why [2, 4] becomes [2, 4, D] — Formula & Live Extrusion" }
+                            div { class: "tf-flow-controls",
+                                span { id: "tf-ext-phase", class: "anim-stat-chip", "1. Read scalar ID from src[b, s]" }
+                                button {
+                                    class: "anim-ctrl-btn",
+                                    r#type: "button",
+                                    onclick: move |_| ext_paused.toggle(),
+                                    if ext_paused() { "▶ Play" } else { "❚❚ Pause" }
+                                }
+                            }
+                        }
+
+                        // Handwritten glossary & formula strip
+                        div { class: "tf-dim-notes",
+                            div { class: "tf-dim-legend",
+                                span { class: "tf-dim-item",
+                                    code { class: "inline-code", "B = 2" }
+                                    " sentences (batch)"
+                                }
+                                span { class: "tf-dim-item",
+                                    code { class: "inline-code", "S = 4" }
+                                    " token slots each"
+                                }
+                                span { class: "tf-dim-item",
+                                    code { class: "inline-code", "V = 11" }
+                                    " words in vocab"
+                                }
+                                span { class: "tf-dim-item",
+                                    code { class: "inline-code", "D = 16" }
+                                    " learned floats per word (chosen width)"
+                                }
+                            }
+                            div { class: "tf-formula-row",
+                                span { class: "tf-formula-pill",
+                                    strong { "Lookup: " }
+                                    code { class: "inline-code", "x_tokens[b, s, :] = W[src[b, s]]" }
+                                    "  (copy 1 row of width D from "
+                                    code { class: "inline-code", "W[V, D]" }
+                                    ")"
+                                }
+                                span { class: "tf-formula-pill",
+                                    strong { "Matrix math: " }
+                                    code { class: "inline-code", "[2, 4, 11] × [11, 16] → [2, 4, 16]" }
+                                    "  (inner V = 11 cancels!)"
+                                }
+                            }
+                        }
+
+                        svg {
+                            class: "tf-shape-svg",
+                            view_box: "0 0 820 198",
+                            role: "img",
+                            "aria-label": "Animated diagram showing 2x4 token ID grid expanding via W[11, 16] into a 2x4x16 3D embedding tensor",
+                            defs {
+                                marker {
+                                    id: "tf-shape-arr",
+                                    view_box: "0 0 8 8",
+                                    ref_x: "6.5",
+                                    ref_y: "4",
+                                    marker_width: "6",
+                                    marker_height: "6",
+                                    orient: "auto",
+                                    path { d: "M 0 1 L 7 4 L 0 7 z", fill: "#3f7c66" }
+                                }
+                            }
+                            // Hidden symmetric boundary paths: split around lookup box borders, rejoin & extrude into D=16
+                            path {
+                                id: "tf-ext-path-top",
+                                d: "{ext_path_top}",
+                                fill: "none",
+                                stroke: "none",
+                            }
+                            path {
+                                id: "tf-ext-path-bot",
+                                d: "{ext_path_bot}",
+                                fill: "none",
+                                stroke: "none",
+                            }
+
+                            // === LEFT: 2D Grid src [2, 4] ===
+                            text { x: "126", y: "22", text_anchor: "middle", font_size: "12", font_weight: "700", font_family: "var(--font-mono)", fill: "#32323d", "src  [2, 4]" }
+                            text { x: "126", y: "38", text_anchor: "middle", font_size: "10", fill: "#6e6c7c", "2 rows × 4 scalar IDs" }
+                            text { x: "24", y: "106", text_anchor: "middle", font_size: "10.5", font_weight: "700", font_family: "var(--font-mono)", fill: "#6e6c7c", "B=2" }
+                            text { x: "126", y: "160", text_anchor: "middle", font_size: "10.5", font_weight: "700", font_family: "var(--font-mono)", fill: "#6e6c7c", "S = 4 tokens" }
+
+                            for r in 0..2usize {
+                                for c in 0..4usize {
+                                    {
+                                        let cx_box = 46 + c * 40;
+                                        let cy_box = 68 + r * 36;
+                                        let tid = batch[r][c];
+                                        let is_hi = r == sel_r && c == sel_c;
+                                        let fill = if is_hi { "#3f7c66" } else { "#faf8f3" };
+                                        let stroke = if is_hi { "#2b6350" } else { "rgba(50,50,61,0.2)" };
+                                        let txt_fill = if is_hi { "#ffffff" } else { "#32323d" };
+                                        rsx! {
+                                            g {
+                                                key: "sh2d-{r}-{c}",
+                                                style: "cursor: pointer;",
+                                                onclick: move |_| {
+                                                    selected_id.set(tid);
+                                                    selected_cell.set(Some((r, c)));
+                                                },
+                                                rect {
+                                                    x: "{cx_box}",
+                                                    y: "{cy_box}",
+                                                    width: "38",
+                                                    height: "34",
+                                                    rx: "6",
+                                                    fill: "{fill}",
+                                                    stroke: "{stroke}",
+                                                    stroke_width: if is_hi { "1.8" } else { "1.1" }
+                                                }
+                                                text {
+                                                    x: "{cx_box + 19}",
+                                                    y: "{cy_box + 21}",
+                                                    text_anchor: "middle",
+                                                    font_size: "11.5",
+                                                    font_weight: "700",
+                                                    font_family: "var(--font-mono)",
+                                                    fill: "{txt_fill}",
+                                                    "{tid}"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // === MIDDLE: Lookup transformation arrow + live vector pill ===
+                            line {
+                                x1: "212", y1: "104", x2: "229", y2: "104",
+                                stroke: "#3f7c66", stroke_width: "2", stroke_dasharray: "4 3"
+                            }
+                            line {
+                                x1: "414", y1: "104", x2: "434", y2: "104",
+                                stroke: "#3f7c66", stroke_width: "2", stroke_dasharray: "4 3",
+                                marker_end: "url(#tf-shape-arr)"
+                            }
+                            rect {
+                                x: "230", y: "70", width: "184", height: "68", rx: "11",
+                                fill: "#faf8f3", stroke: "rgba(63, 124, 102, 0.38)", stroke_width: "1.3"
+                            }
+                            text {
+                                x: "322", y: "90", text_anchor: "middle",
+                                font_size: "10.5", font_weight: "700", fill: "#2b6350",
+                                "nn.Embedding lookup"
+                            }
+                            text {
+                                x: "322", y: "107", text_anchor: "middle",
+                                font_size: "10", font_family: "var(--font-mono)", fill: "#a84225", font_weight: "700",
+                                "id {sel_cell_id} ({sel_cell_tok.word}) → D=16 floats"
+                            }
+                            text {
+                                x: "322", y: "125", text_anchor: "middle",
+                                font_size: "9.5", font_family: "var(--font-mono)", fill: "#4a4956",
+                                "{live_vec_preview}"
+                            }
+
+                            // === RIGHT: 3D Extruded Tensor x_tokens [2, 4, D] ===
+                            text { x: "586", y: "22", text_anchor: "middle", font_size: "12", font_weight: "700", font_family: "var(--font-mono)", fill: "#32323d", "x_tokens  [2, 4, D]" }
+                            text { x: "586", y: "38", text_anchor: "middle", font_size: "10", fill: "#2b6350", font_weight: "600", "depth pillar x_tokens[{sel_r}, {sel_c}, :] holds {sel_cell_tok.word}'s 16 floats" }
+
+                            // Draw depth slices back-to-front (k = 3, 2, 1, 0) with clear vertical breathing room below heading
+                            for k in (0..4usize).rev() {
+                                {
+                                    let ox = 468 + k * 20;
+                                    let oy = 86 - k * 10;
+                                    let sl_fill = slice_fills[k];
+                                    let sl_lbl = slice_labels[k];
+                                    rsx! {
+                                        g { key: "sl-{k}",
+                                            for r in 0..2usize {
+                                                for c in 0..4usize {
+                                                    {
+                                                        let bx = ox + c * 40;
+                                                        let by = oy + r * 36;
+                                                        let is_hi = r == sel_r && c == sel_c;
+                                                        let cell_fill = if is_hi {
+                                                            sl_fill
+                                                        } else if k == 0 {
+                                                            "#faf8f3"
+                                                        } else {
+                                                            "#efeae0"
+                                                        };
+                                                        let cell_stroke = if is_hi {
+                                                            "#245443"
+                                                        } else {
+                                                            "rgba(50,50,61,0.16)"
+                                                        };
+                                                        rsx! {
+                                                            rect {
+                                                                key: "c3d-{k}-{r}-{c}",
+                                                                x: "{bx}",
+                                                                y: "{by}",
+                                                                width: "38",
+                                                                height: "34",
+                                                                rx: "5",
+                                                                fill: "{cell_fill}",
+                                                                stroke: "{cell_stroke}",
+                                                                stroke_width: if is_hi { "1.5" } else { "0.95" },
+                                                                opacity: if is_hi || k == 0 { "1" } else { "0.78" }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            // Slice depth label along right edge
+                                            text {
+                                                x: "{ox + 166}",
+                                                y: "{oy + 21}",
+                                                font_size: "9.5",
+                                                font_family: "var(--font-mono)",
+                                                font_weight: "600",
+                                                fill: "#6e6c7c",
+                                                "{sl_lbl}"
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Front-face live d0 value on highlighted pillar
+                            {
+                                let fx = 468 + sel_c * 40 + 19;
+                                let fy = 86 + sel_r * 36 + 21;
+                                let d0_str = format!("{:+.2}", sel_cell_vec[0]);
+                                rsx! {
+                                    text {
+                                        x: "{fx}",
+                                        y: "{fy}",
+                                        text_anchor: "middle",
+                                        font_size: "9.5",
+                                        font_weight: "700",
+                                        font_family: "var(--font-mono)",
+                                        fill: "#ffffff",
+                                        "{d0_str}"
+                                    }
+                                }
+                            }
+
+                            // 3D Axis labels
+                            text { x: "448", y: "124", text_anchor: "middle", font_size: "10.5", font_weight: "700", font_family: "var(--font-mono)", fill: "#6e6c7c", "B=2" }
+                            text { x: "548", y: "176", text_anchor: "middle", font_size: "10.5", font_weight: "700", font_family: "var(--font-mono)", fill: "#6e6c7c", "S = 4 tokens" }
+                            line {
+                                x1: "640", y1: "154", x2: "718", y2: "115",
+                                stroke: "#d97c60", stroke_width: "1.6", marker_end: "url(#tf-shape-arr)"
+                            }
+                            text {
+                                x: "736", y: "148", text_anchor: "middle",
+                                font_size: "10.5", font_weight: "700", font_family: "var(--font-mono)", fill: "#a84225",
+                                "D = 16"
+                            }
+                            text {
+                                x: "736", y: "161", text_anchor: "middle",
+                                font_size: "9.5", fill: "#6e6c7c",
+                                "(depth)"
+                            }
+
+                            // Dual boundary packets: split around lookup box borders, rejoin & extrude along D=16
+                            g { id: "tf-ext-pkt-top", transform: "translate({src_cx} {src_cy})",
+                                circle { r: "9", fill: "#d97c60", opacity: "0.28" }
+                                circle { r: "4.8", fill: "#d97c60", stroke: "#faf8f3", stroke_width: "1.6" }
+                            }
+                            g { id: "tf-ext-pkt-bot", transform: "translate({src_cx} {src_cy})",
+                                circle { r: "9", fill: "#d97c60", opacity: "0.28" }
+                                circle { r: "4.8", fill: "#d97c60", stroke: "#faf8f3", stroke_width: "1.6" }
+                            }
+                        }
+                    }
+                }
+            }
+
             // Main 2-column workspace: Table left, 2D plot + bars + cosine right
             div { class: "tf-lab-grid",
                 // Left: Embedding Table
                 div { class: "tf-card",
                     div { class: "tf-card-head",
-                        span { class: "tf-card-title", "Embedding Table · weight [11, D]" }
+                        span { class: "tf-card-title", "Embedding Table · W [11, 16]" }
                         span { class: "tf-pad-badge", "padding_idx = 0" }
                     }
                     div { class: "tf-table-scroll",
@@ -166,6 +1324,7 @@ fn TokenEmbeddingLab() -> Element {
                                     th { "d1" }
                                     th { "d2" }
                                     th { "d3" }
+                                    th { class: "tf-more-col", "…d15" }
                                 }
                             }
                             tbody {
@@ -188,12 +1347,22 @@ fn TokenEmbeddingLab() -> Element {
                                                 td { "{v[1]:+.2}" }
                                                 td { "{v[2]:+.2}" }
                                                 td { "{v[3]:+.2}" }
+                                                td { class: "tf-more-col", "…" }
                                             }
                                         }
                                     }
                                 }
                             }
                         }
+                    }
+                    p { class: "tf-table-note",
+                        "Previewing "
+                        code { class: "inline-code", "d0–d3" }
+                        " to keep the table readable — each row extends all the way to "
+                        code { class: "inline-code", "d15" }
+                        " ("
+                        code { class: "inline-code", "D = 16" }
+                        " floats per token)."
                     }
                 }
 
@@ -330,6 +1499,9 @@ fn TokenEmbeddingLab() -> Element {
 
 /// Live animated PlanetScale-style SVG walking one batch (`red running shoes`) through
 /// the Transformer forward pass with exact tensor shapes at each stage.
+/// Live animated Vaswani Encoder–Decoder Transformer Architecture forward pass:
+/// traces a moving packet from Inputs -> Encoder -> Cross-Attention -> Decoder -> Output Probabilities
+/// while updating the active stage highlight and live matrix shape inspector in real time.
 #[component]
 fn TransformerFlowSketch() -> Element {
     let mut paused = use_signal(|| false);
@@ -343,38 +1515,77 @@ fn TransformerFlowSketch() -> Element {
                 root.dataset.bound = '1';
 
                 const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-                const wire = root.querySelector('#tf-wire');
-                const pkt = root.querySelector('#tf-pkt');
-                const stages = Array.from(root.querySelectorAll('[data-tf-stage]'));
-                const shapeReadout = root.querySelector('#tf-shape-readout');
+                const wire = root.querySelector('#tf-arch-wire');
+                const pkt = root.querySelector('#tf-arch-pkt');
+                const groups = Array.from(root.querySelectorAll('[data-live-stage]'));
+                const trailItems = Array.from(root.querySelectorAll('[data-trail-idx]'));
+                const kickerEl = root.querySelector('#tf-live-kicker');
+                const titleEl = root.querySelector('#tf-live-title');
+                const shapeEl = root.querySelector('#tf-live-shape');
+                const axesEl = root.querySelector('#tf-live-axes');
+                const descEl = root.querySelector('#tf-live-desc');
                 if (!wire || !pkt) return;
 
-                const shapes = [
-                    'src [2, 4] · u32 IDs',
-                    'x [2, 4, 16] · Embed·√D + PE',
-                    'weights [2, 4, 4, 4] · Q·Kᵀ/√Dh + Mask',
-                    'h [2, 4, 16] · Residual + LN + FFN',
-                    'logits [2, 4, 11] · Vocab Scores'
+                const stages = [
+                    { at: 0.00, snap: 0.01, kicker: 'Step 1 of 8 · Encoder Input', title: 'Token IDs (src)', shape: '[2, 4]', axes: 'B=2 sentences · S=4 token IDs', desc: 'Integer IDs for "red running shoes <eos>" and "blue boots <eos> <pad>".' },
+                    { at: 0.10, snap: 0.13, kicker: 'Step 2 of 8 · Embedding', title: 'Input Embedding (W[src])', shape: '[2, 4, 16]', axes: 'B=2 · S=4 · D=16 floats', desc: 'Each scalar ID looks up its 16-float trainable row from W [11, 16].' },
+                    { at: 0.19, snap: 0.23, kicker: 'Step 3 of 8 · Order', title: 'Positional Encoding (⊕)', shape: '[2, 4, 16]', axes: 'B=2 · S=4 · D=16 (scaled + PE)', desc: 'Multiplies embeddings by √D and adds sinusoidal sin/cos position waves.' },
+                    { at: 0.30, snap: 0.36, kicker: 'Step 4 of 8 · Encoder Attention', title: 'Encoder Multi-Head Attention', shape: '[2, 4, 4, 4]', axes: 'B=2 · H=4 heads · S=4 · Dh=4', desc: 'Splits D=16 into 4 heads of width 4, attends across tokens, then merges back to [2, 4, 16].' },
+                    { at: 0.44, snap: 0.50, kicker: 'Step 5 of 8 · Encoder FFN', title: 'Encoder FFN + Add & Norm', shape: '[2, 4, 32] → [2, 4, 16]', axes: 'D=16 → D_ff=32 → ReLU → D=16', desc: 'Expands each token independently to 32 dims and projects back to 16 with residual + LayerNorm.' },
+                    { at: 0.58, snap: 0.69, kicker: 'Step 6 of 8 · Memory Bridge', title: 'Decoder Cross-Attention', shape: '[2, 4, 16]', axes: 'Q from Decoder · K, V from Encoder', desc: 'Encoder memory flows across the bridge into Decoder Cross-Attention so target tokens read the source.' },
+                    { at: 0.76, snap: 0.81, kicker: 'Step 7 of 8 · Decoder FFN', title: 'Decoder FFN + Add & Norm', shape: '[2, 4, 32] → [2, 4, 16]', axes: 'D=16 → D_ff=32 → ReLU → D=16', desc: 'Refines each decoded token representation before the final vocabulary projection.' },
+                    { at: 0.88, snap: 0.94, kicker: 'Step 8 of 8 · Output Head', title: 'Linear (LM Head) + Softmax', shape: '[2, 4, 11]', axes: 'B=2 · S=4 · V=11 vocab scores', desc: 'Projects D=16 to V=11 logits (one score per word in the vocabulary), then Softmax for probabilities.' }
                 ];
+
                 const totalLen = wire.getTotalLength();
-                const cycleMs = 6400;
+                const cycleMs = 9600;
+                let lastIdx = -1;
+                let inView = true;
+                let elapsed = 0;
+                let lastTs = 0;
 
                 const render = (p) => {
                     const pt = wire.getPointAtLength(p * totalLen);
                     pkt.setAttribute('transform', `translate(${pt.x.toFixed(1)} ${pt.y.toFixed(1)})`);
-                    const idx = Math.min(stages.length - 1, Math.floor(p * stages.length));
-                    stages.forEach((el, i) => el.classList.toggle('is-active', i === idx));
-                    if (shapeReadout) shapeReadout.textContent = shapes[idx] || '';
+
+                    let idx = 0;
+                    for (let i = 0; i < stages.length; i++) {
+                        if (p >= stages[i].at) idx = i;
+                    }
+                    if (idx !== lastIdx) {
+                        lastIdx = idx;
+                        const st = stages[idx];
+                        groups.forEach((g) => {
+                            const s = parseInt(g.getAttribute('data-live-stage') || '-1', 10);
+                            g.style.opacity = s === idx ? '1' : '0.32';
+                        });
+                        trailItems.forEach((el) => {
+                            const ti = parseInt(el.getAttribute('data-trail-idx') || '-1', 10);
+                            el.classList.toggle('is-active', ti === idx);
+                        });
+                        if (kickerEl) kickerEl.textContent = st.kicker;
+                        if (titleEl) titleEl.textContent = st.title;
+                        if (shapeEl) shapeEl.textContent = st.shape;
+                        if (axesEl) axesEl.textContent = st.axes;
+                        if (descEl) descEl.textContent = st.desc;
+                    }
+                };
+
+                root.__tfJumpTo = (idx) => {
+                    const target = ((idx % stages.length) + stages.length) % stages.length;
+                    elapsed = stages[target].snap * cycleMs;
+                    lastIdx = -1;
+                    render(stages[target].snap);
+                };
+                root.__tfStepBy = (delta) => {
+                    const cur = lastIdx < 0 ? 0 : lastIdx;
+                    root.__tfJumpTo(cur + delta);
                 };
 
                 if (reduced) {
-                    render(0.55);
+                    render(0.36);
                     return;
                 }
-
-                let inView = true;
-                let elapsed = 0;
-                let lastTs = 0;
 
                 const step = (ts) => {
                     if (!document.body.contains(root)) return;
@@ -395,7 +1606,7 @@ fn TransformerFlowSketch() -> Element {
                     io.observe(root);
                 }
 
-                render(0.12);
+                render(0.0);
                 requestAnimationFrame(step);
             })();
             "#,
@@ -410,78 +1621,224 @@ fn TransformerFlowSketch() -> Element {
         document::eval(&js);
     });
 
+    let trail_steps: [(&str, &str); 8] = [
+        ("1. Inputs", "[2, 4]"),
+        ("2. Embedding", "[2, 4, 16]"),
+        ("3. Pos Enc ⊕", "[2, 4, 16]"),
+        ("4. Enc MHA", "[2, 4, 4, 4]"),
+        ("5. Enc FFN", "[2, 4, 32→16]"),
+        ("6. Cross-Attn", "[2, 4, 16]"),
+        ("7. Dec FFN", "[2, 4, 32→16]"),
+        ("8. LM Head", "[2, 4, 11]"),
+    ];
+
     rsx! {
         div { id: "tf-flow-visual", class: "nb-sheet anim-race-sheet",
-            div { class: "nb-sheet-head",
-                span { class: "nb-stamp", "Live Forward Pass · red running shoes" }
-                div { class: "tf-flow-controls",
-                    span { id: "tf-shape-readout", class: "anim-stat-chip", "src [2, 4] · u32 IDs" }
+            div { class: "nb-sheet-head tf-live-head",
+                p { class: "emb-cmp-lead", "Live Forward Pass — tracing \"red running shoes\" through the Transformer:" }
+                div { class: "tf-flow-controls tf-fixed-ctrls",
                     button {
                         class: "anim-ctrl-btn",
+                        r#type: "button",
+                        title: "Previous step",
+                        onclick: move |_| {
+                            paused.set(true);
+                            document::eval("const r = document.getElementById('tf-flow-visual'); if (r && r.__tfStepBy) { r.dataset.paused = '1'; r.__tfStepBy(-1); }");
+                        },
+                        "← Prev"
+                    }
+                    button {
+                        class: "anim-ctrl-btn is-primary-ctrl",
                         r#type: "button",
                         onclick: move |_| paused.toggle(),
                         if paused() { "▶ Play" } else { "❚❚ Pause" }
                     }
+                    button {
+                        class: "anim-ctrl-btn",
+                        r#type: "button",
+                        title: "Next step",
+                        onclick: move |_| {
+                            paused.set(true);
+                            document::eval("const r = document.getElementById('tf-flow-visual'); if (r && r.__tfStepBy) { r.dataset.paused = '1'; r.__tfStepBy(1); }");
+                        },
+                        "Next →"
+                    }
                 }
             }
 
-            div { class: "tf-flow-svg-wrap",
-                svg {
-                    view_box: "0 0 840 164",
-                    class: "tf-flow-svg",
-                    role: "img",
-                    "aria-label": "Animated Transformer forward pass from token IDs to vocabulary logits",
-                    // Connecting wire
-                    path {
-                        id: "tf-wire",
-                        d: "M 84 82 L 756 82",
-                        fill: "none",
-                        stroke: "rgba(63, 124, 102, 0.35)",
-                        stroke_width: "2.5",
-                        stroke_dasharray: "6 5",
+            div { class: "tf-arch-grid",
+                div { class: "tf-arch-canvas",
+                    svg {
+                        class: "tf-arch-svg",
+                        view_box: "0 0 430 478",
+                        role: "img",
+                        "aria-label": "Animated Transformer Encoder-Decoder Architecture showing a moving packet and live matrix shapes",
+                        defs {
+                            marker {
+                                id: "tf-live-arr",
+                                view_box: "0 0 8 8",
+                                ref_x: "6.5",
+                                ref_y: "4",
+                                marker_width: "5.5",
+                                marker_height: "5.5",
+                                orient: "auto",
+                                path { d: "M 0 1 L 7 4 L 0 7 z", fill: "#5a5866" }
+                            }
+                        }
+
+                        // Encoder & Decoder frames
+                        rect { x: "52", y: "148", width: "136", height: "178", rx: "14", fill: "rgba(244, 240, 231, 0.72)", stroke: "#7e7c8a", stroke_width: "1.2", stroke_dasharray: "4 3" }
+                        text { x: "30", y: "242", text_anchor: "middle", font_size: "11.5", font_weight: "700", font_family: "var(--font-mono)", fill: "#6e6c7a", "N×" }
+
+                        rect { x: "234", y: "98", width: "144", height: "228", rx: "14", fill: "rgba(244, 240, 231, 0.72)", stroke: "#7e7c8a", stroke_width: "1.2", stroke_dasharray: "4 3" }
+                        text { x: "400", y: "216", text_anchor: "middle", font_size: "11.5", font_weight: "700", font_family: "var(--font-mono)", fill: "#6e6c7a", "N×" }
+
+                        // Base wires
+                        line { x1: "120", y1: "438", x2: "120", y2: "418", stroke: "#5a5866", stroke_width: "1.3", marker_end: "url(#tf-live-arr)" }
+                        line { x1: "120", y1: "384", x2: "120", y2: "366", stroke: "#5a5866", stroke_width: "1.3", marker_end: "url(#tf-live-arr)" }
+                        line { x1: "120", y1: "346", x2: "120", y2: "308", stroke: "#5a5866", stroke_width: "1.3", marker_end: "url(#tf-live-arr)" }
+                        line { x1: "120", y1: "272", x2: "120", y2: "226", stroke: "#5a5866", stroke_width: "1.3", marker_end: "url(#tf-live-arr)" }
+                        path { d: "M 120 162 L 120 134 L 210 134 L 210 236 L 280 236 L 280 226", fill: "none", stroke: "#5a5866", stroke_width: "1.4", marker_end: "url(#tf-live-arr)" }
+                        line { x1: "306", y1: "438", x2: "306", y2: "418", stroke: "#5a5866", stroke_width: "1.2", opacity: "0.45" }
+                        line { x1: "306", y1: "384", x2: "306", y2: "312", stroke: "#5a5866", stroke_width: "1.2", opacity: "0.45" }
+                        line { x1: "306", y1: "278", x2: "306", y2: "226", stroke: "#5a5866", stroke_width: "1.2", opacity: "0.45" }
+                        line { x1: "306", y1: "196", x2: "306", y2: "160", stroke: "#5a5866", stroke_width: "1.3", marker_end: "url(#tf-live-arr)" }
+                        line { x1: "306", y1: "130", x2: "306", y2: "90", stroke: "#5a5866", stroke_width: "1.3", marker_end: "url(#tf-live-arr)" }
+                        line { x1: "306", y1: "66", x2: "306", y2: "56", stroke: "#5a5866", stroke_width: "1.3", marker_end: "url(#tf-live-arr)" }
+                        line { x1: "306", y1: "34", x2: "306", y2: "24", stroke: "#5a5866", stroke_width: "1.3", marker_end: "url(#tf-live-arr)" }
+
+                        // Hidden full forward-pass motion wire tracing the architecture spine & cross-attention bridge
+                        path {
+                            id: "tf-arch-wire",
+                            d: "M 120 450 L 120 400 L 120 356 L 120 289 L 120 209 L 120 134 L 210 134 L 210 236 L 306 236 L 306 211 L 306 144 L 306 77 L 306 45 L 306 18",
+                            fill: "none",
+                            stroke: "rgba(217, 124, 96, 0.28)",
+                            stroke_width: "2.2",
+                            stroke_dasharray: "5 4",
+                        }
+
+                        // Stage 0: Inputs
+                        g { "data-live-stage": "0", style: "transition: opacity 0.25s ease;",
+                            rect { x: "72", y: "438", width: "96", height: "24", rx: "8", fill: "#f3e7e1", stroke: "#d97c60", stroke_width: "1.5" }
+                            text { x: "120", y: "454", text_anchor: "middle", font_size: "11", font_weight: "700", fill: "#32323d", "Inputs" }
+                        }
+                        // Decoder shifted outputs (static context)
+                        g { opacity: "0.35",
+                            text { x: "306", y: "453", text_anchor: "middle", font_size: "10.5", font_weight: "600", fill: "#32323d", "Outputs" }
+                            text { x: "306", y: "465", text_anchor: "middle", font_size: "9", fill: "#5e5d6b", "(shifted right)" }
+                            rect { x: "258", y: "384", width: "96", height: "32", rx: "8", fill: "#f2ded6", stroke: "#b58d7f", stroke_width: "1.1" }
+                            text { x: "306", y: "398", text_anchor: "middle", font_size: "10", font_weight: "700", fill: "#32323d", "Output" }
+                            text { x: "306", y: "410", text_anchor: "middle", font_size: "10", font_weight: "600", fill: "#32323d", "Embedding" }
+                            rect { x: "254", y: "278", width: "104", height: "34", rx: "8", fill: "#f7ddc8", stroke: "#c29b7c", stroke_width: "1.1" }
+                            text { x: "306", y: "291", text_anchor: "middle", font_size: "9.5", font_weight: "700", fill: "#32323d", "Masked Multi-Head" }
+                            text { x: "306", y: "303", text_anchor: "middle", font_size: "9.5", font_weight: "600", fill: "#32323d", "Attention" }
+                            rect { x: "254", y: "252", width: "104", height: "19", rx: "6", fill: "#f5eccd", stroke: "#bfa96b", stroke_width: "1" }
+                            text { x: "306", y: "265", text_anchor: "middle", font_size: "9", font_weight: "700", fill: "#32323d", "Add & Norm" }
+                        }
+
+                        // Stage 1: Input Embedding
+                        g { "data-live-stage": "1", style: "transition: opacity 0.25s ease;",
+                            rect { x: "72", y: "384", width: "96", height: "32", rx: "8", fill: "#f2ded6", stroke: "#c25d40", stroke_width: "1.8" }
+                            text { x: "120", y: "398", text_anchor: "middle", font_size: "10.5", font_weight: "700", fill: "#32323d", "Input" }
+                            text { x: "120", y: "410", text_anchor: "middle", font_size: "10.5", font_weight: "600", fill: "#32323d", "Embedding" }
+                        }
+
+                        // Stage 2: Positional Encoding
+                        g { "data-live-stage": "2", style: "transition: opacity 0.25s ease;",
+                            circle { cx: "120", cy: "356", r: "9", fill: "#faf8f3", stroke: "#2b6350", stroke_width: "1.8" }
+                            text { x: "120", y: "360", text_anchor: "middle", font_size: "12", font_weight: "700", fill: "#32323d", "+" }
+                            line { x1: "93", y1: "356", x2: "111", y2: "356", stroke: "#2b6350", stroke_width: "1.3" }
+                            circle { cx: "82", cy: "356", r: "11", fill: "#e1ede7", stroke: "#2b6350", stroke_width: "1.8" }
+                            path { d: "M 75 356 Q 78.5 348 82 356 T 89 356", fill: "none", stroke: "#2b6350", stroke_width: "1.5" }
+                            text { x: "42", y: "353", text_anchor: "middle", font_size: "9.5", font_weight: "600", fill: "#4a4956", "Positional" }
+                            text { x: "42", y: "364", text_anchor: "middle", font_size: "9.5", font_weight: "600", fill: "#4a4956", "Encoding" }
+                        }
+
+                        // Stage 3: Encoder MHA + Add & Norm
+                        g { "data-live-stage": "3", style: "transition: opacity 0.25s ease;",
+                            rect { x: "74", y: "272", width: "92", height: "34", rx: "8", fill: "#f7ddc8", stroke: "#c25d40", stroke_width: "1.8" }
+                            text { x: "120", y: "287", text_anchor: "middle", font_size: "10", font_weight: "700", fill: "#32323d", "Multi-Head" }
+                            text { x: "120", y: "299", text_anchor: "middle", font_size: "10", font_weight: "600", fill: "#32323d", "Attention" }
+                            rect { x: "74", y: "244", width: "92", height: "20", rx: "6", fill: "#f5eccd", stroke: "#a88228", stroke_width: "1.3" }
+                            text { x: "120", y: "257", text_anchor: "middle", font_size: "9.5", font_weight: "700", fill: "#32323d", "Add & Norm" }
+                        }
+
+                        // Stage 4: Encoder FFN + Add & Norm
+                        g { "data-live-stage": "4", style: "transition: opacity 0.25s ease;",
+                            rect { x: "74", y: "194", width: "92", height: "30", rx: "8", fill: "#dce8f2", stroke: "#3d6b8e", stroke_width: "1.8" }
+                            text { x: "120", y: "207", text_anchor: "middle", font_size: "10", font_weight: "700", fill: "#32323d", "Feed" }
+                            text { x: "120", y: "218", text_anchor: "middle", font_size: "10", font_weight: "600", fill: "#32323d", "Forward" }
+                            rect { x: "74", y: "162", width: "92", height: "20", rx: "6", fill: "#f5eccd", stroke: "#a88228", stroke_width: "1.3" }
+                            text { x: "120", y: "175", text_anchor: "middle", font_size: "9.5", font_weight: "700", fill: "#32323d", "Add & Norm" }
+                        }
+
+                        // Stage 5: Decoder Cross-Attention + Add & Norm
+                        g { "data-live-stage": "5", style: "transition: opacity 0.25s ease;",
+                            rect { x: "254", y: "196", width: "104", height: "30", rx: "8", fill: "#f7ddc8", stroke: "#c25d40", stroke_width: "1.8" }
+                            text { x: "306", y: "209", text_anchor: "middle", font_size: "9.5", font_weight: "700", fill: "#32323d", "Multi-Head" }
+                            text { x: "306", y: "220", text_anchor: "middle", font_size: "9.5", font_weight: "600", fill: "#32323d", "Attention" }
+                            rect { x: "254", y: "172", width: "104", height: "19", rx: "6", fill: "#f5eccd", stroke: "#a88228", stroke_width: "1.3" }
+                            text { x: "306", y: "185", text_anchor: "middle", font_size: "9.5", font_weight: "700", fill: "#32323d", "Add & Norm" }
+                        }
+
+                        // Stage 6: Decoder FFN + Add & Norm
+                        g { "data-live-stage": "6", style: "transition: opacity 0.25s ease;",
+                            rect { x: "254", y: "130", width: "104", height: "28", rx: "8", fill: "#dce8f2", stroke: "#3d6b8e", stroke_width: "1.8" }
+                            text { x: "306", y: "143", text_anchor: "middle", font_size: "9.5", font_weight: "700", fill: "#32323d", "Feed" }
+                            text { x: "306", y: "153", text_anchor: "middle", font_size: "9.5", font_weight: "600", fill: "#32323d", "Forward" }
+                            rect { x: "254", y: "106", width: "104", height: "19", rx: "6", fill: "#f5eccd", stroke: "#a88228", stroke_width: "1.3" }
+                            text { x: "306", y: "119", text_anchor: "middle", font_size: "9.5", font_weight: "700", fill: "#32323d", "Add & Norm" }
+                        }
+
+                        // Stage 7: Linear + Softmax + Output Probabilities
+                        g { "data-live-stage": "7", style: "transition: opacity 0.25s ease;",
+                            rect { x: "262", y: "66", width: "88", height: "22", rx: "6", fill: "#e6e0f0", stroke: "#6b5c8c", stroke_width: "1.8" }
+                            text { x: "306", y: "80", text_anchor: "middle", font_size: "10", font_weight: "700", fill: "#32323d", "Linear" }
+                            rect { x: "262", y: "34", width: "88", height: "22", rx: "6", fill: "#dcebe3", stroke: "#2b6350", stroke_width: "1.8" }
+                            text { x: "306", y: "48", text_anchor: "middle", font_size: "10", font_weight: "700", fill: "#2b6350", "Softmax" }
+                            text { x: "306", y: "14", text_anchor: "middle", font_size: "10.5", font_weight: "700", fill: "#32323d", "Output Probabilities" }
+                        }
+
+                        // Moving terracotta packet dot gliding through the architecture
+                        g { id: "tf-arch-pkt", transform: "translate(120 450)",
+                            circle { r: "10", fill: "#d97c60", opacity: "0.28" }
+                            circle { r: "5.2", fill: "#d97c60", stroke: "#faf8f3", stroke_width: "1.7" }
+                        }
                     }
-                    // Stage 0: Token IDs
-                    g { class: "anim-step-box is-rs", "data-tf-stage": "0",
-                        rect { x: "14", y: "34", width: "140", height: "96", rx: "14" }
-                        text { x: "84", y: "66", text_anchor: "middle", font_size: "12.5", font_weight: "700", "1. Token IDs" }
-                        text { x: "84", y: "88", text_anchor: "middle", font_size: "11", font_family: "var(--font-mono)", "[6, 7, 8, 2]" }
-                        text { x: "84", y: "110", text_anchor: "middle", font_size: "10.5", fill: "#6e6c7c", "shape [2, 4]" }
+                }
+
+                // Right: Live Matrix Shape Inspector synced to the moving dot
+                div { class: "tf-arch-panel",
+                    span { id: "tf-live-kicker", class: "tf-arch-kicker", "Step 1 of 8 · Encoder Input" }
+                    h3 { id: "tf-live-title", class: "tf-arch-title", "Token IDs (src)" }
+                    div { class: "tf-live-shape-box",
+                        span { class: "tf-live-shape-lbl", "Active Matrix Shape" }
+                        span { id: "tf-live-shape", class: "tf-live-shape-val", "[2, 4]" }
+                        span { id: "tf-live-axes", class: "tf-live-shape-axes", "B=2 sentences · S=4 token IDs" }
                     }
-                    // Stage 1: Embed + PE
-                    g { class: "anim-step-box is-rs", "data-tf-stage": "1",
-                        rect { x: "180", y: "34", width: "144", height: "96", rx: "14" }
-                        text { x: "252", y: "66", text_anchor: "middle", font_size: "12.5", font_weight: "700", "2. Embed + PE" }
-                        text { x: "252", y: "88", text_anchor: "middle", font_size: "11", font_family: "var(--font-mono)", "E[id]·√D + sin/cos" }
-                        text { x: "252", y: "110", text_anchor: "middle", font_size: "10.5", fill: "#6e6c7c", "shape [2, 4, 16]" }
+                    p { id: "tf-live-desc", class: "tf-arch-desc",
+                        "Integer IDs for \"red running shoes <eos>\" and \"blue boots <eos> <pad>\"."
                     }
-                    // Stage 2: Multi-Head Attention
-                    g { class: "anim-step-box", "data-tf-stage": "2",
-                        rect { x: "350", y: "34", width: "148", height: "96", rx: "14" }
-                        text { x: "424", y: "66", text_anchor: "middle", font_size: "12.5", font_weight: "700", "3. Multi-Head Attn" }
-                        text { x: "424", y: "88", text_anchor: "middle", font_size: "11", font_family: "var(--font-mono)", "softmax(QKᵀ/√Dh+M)" }
-                        text { x: "424", y: "110", text_anchor: "middle", font_size: "10.5", fill: "#6e6c7c", "4 heads · [2,4,4,4]" }
-                    }
-                    // Stage 3: Residual + LN + FFN
-                    g { class: "anim-step-box is-rs", "data-tf-stage": "3",
-                        rect { x: "524", y: "34", width: "144", height: "96", rx: "14" }
-                        text { x: "596", y: "66", text_anchor: "middle", font_size: "12.5", font_weight: "700", "4. LN + FFN" }
-                        text { x: "596", y: "88", text_anchor: "middle", font_size: "11", font_family: "var(--font-mono)", "16 → 32 → ReLU → 16" }
-                        text { x: "596", y: "110", text_anchor: "middle", font_size: "10.5", fill: "#6e6c7c", "shape [2, 4, 16]" }
-                    }
-                    // Stage 4: Logits
-                    g { class: "anim-step-box", "data-tf-stage": "4",
-                        rect { x: "694", y: "34", width: "132", height: "96", rx: "14" }
-                        text { x: "760", y: "66", text_anchor: "middle", font_size: "12.5", font_weight: "700", "5. LM Head" }
-                        text { x: "760", y: "88", text_anchor: "middle", font_size: "11", font_family: "var(--font-mono)", "raw logits (V=11)" }
-                        text { x: "760", y: "110", text_anchor: "middle", font_size: "10.5", fill: "#6e6c7c", "shape [2, 4, 11]" }
-                    }
-                    // Animated token packet
-                    g { id: "tf-pkt", transform: "translate(84 82)",
-                        circle { r: "8.5", fill: "#d97c60", opacity: "0.24" }
-                        circle { r: "5", fill: "#d97c60", stroke: "#faf8f3", stroke_width: "1.5" }
+                    div { class: "tf-live-trail",
+                        for (ti, (lbl, shp)) in trail_steps.iter().enumerate() {
+                            button {
+                                key: "tr-{ti}",
+                                r#type: "button",
+                                class: if ti == 0 { "tf-trail-row is-active" } else { "tf-trail-row" },
+                                "data-trail-idx": "{ti}",
+                                onclick: move |_| {
+                                    paused.set(true);
+                                    let js = format!("const r = document.getElementById('tf-flow-visual'); if (r && r.__tfJumpTo) {{ r.dataset.paused = '1'; r.__tfJumpTo({ti}); }}");
+                                    document::eval(&js);
+                                },
+                                span { class: "tf-trail-lbl", "{lbl}" }
+                                span { class: "tf-trail-shp", "{shp}" }
+                            }
+                        }
                     }
                 }
             }
+
             p { class: "anim-caption",
                 "Attention mixes information across tokens (O(n²D)); the FFN transforms features inside each token independently."
             }
@@ -509,53 +1866,48 @@ fn TransformerArchDiagram(focus: ArchFocus) -> Element {
     let hi_enc_box = matches!(focus, ArchFocus::StacksAndHead | ArchFocus::CacheAndSearch);
     let hi_dec_box = matches!(focus, ArchFocus::StacksAndHead);
 
-    let (kicker, title, summary, shape_chip, note) = match focus {
+    let (kicker, title, summary, note) = match focus {
         ArchFocus::Inputs => (
             "Section 1 · Active Stage",
             "Inputs & Shifted Outputs",
             "Raw phrases are tokenized into integer IDs, terminated with <eos>, and right-padded with <pad> into a rectangular [B, S] batch. During training, decoder inputs are shifted right with a leading <bos>.",
-            "src, target_in: [2, 4] · src_valid: [2, 4]",
             "<eos> is a real supervised target; <pad> is masked filler.",
         ),
         ArchFocus::Embeddings => (
             "Section 2 · Active Stage",
             "Input & Output Embeddings",
-            "Each discrete token ID indexes one trainable D-dimensional row from nn.Embedding(V, D, padding_idx=PAD), turning arbitrary dictionary IDs into dense geometry that attention can compare.",
-            "weight: [11, 16] → x_tokens: [2, 4, 16]",
-            "padding_idx=0 pins row 0 to zeros before positional encodings.",
+            "Each discrete token ID in src looks up one trainable 16-float row from the embedding table W (nn.Embedding(V=11, D=16, padding_idx=0)), turning raw IDs into dense vectors.",
+            "padding_idx=0 pins row 0 of W to zeros before positional encodings.",
         ),
         ArchFocus::Positional => (
             "Section 3 · Active Stage",
             "Sinusoidal Positional Encoding (⊕)",
             "Self-attention is permutation-invariant on its own. Scaling embeddings by √D and adding fixed sin/cos waves injects exact token order before entering the first layer.",
-            "x = emb(ids) * √D + pe[:S] → [2, 4, 16]",
             "Adding PE turns <pad> rows nonzero — downstream masks are still required.",
         ),
         ArchFocus::Attention => (
             "Section 4 · Active Stage",
             "Multi-Head, Masked & Cross-Attention",
-            "Every attention block computes softmax(Q · Kᵀ / √Dh + M) · V. Encoder self-attention uses a padding mask; decoder self-attention combines padding + causal masks to prevent future leakage.",
-            "Q, K, V: [B, H, S, Dh] · scores: [B, H, S, S]",
-            "Mask polarity matters: blocked keys get -inf before softmax.",
+            "Every attention block computes scaled dot-product attention per head. Encoder self-attention uses a padding mask; decoder self-attention combines padding + causal masks to prevent future leakage.",
+            "Mask polarity matters: blocked keys get −∞ before softmax.",
         ),
         ArchFocus::StacksAndHead => (
             "Section 5 · Active Stage",
             "N× Encoder–Decoder Stacks, Add & Norm, FFN & Head",
             "Two encoder layers build contextual memory; two decoder layers attend causally to targets and cross-attend to memory. Residuals + LayerNorm stabilize depth, and Linear + Softmax project to V=11 logits.",
-            "2 layers · D=16 · H=4 · D_ff=32 · 11,115 params",
             "CrossEntropyLoss takes raw Linear logits (not Softmax probabilities).",
         ),
         ArchFocus::CacheAndSearch => (
             "Section 6 · Active Stage",
             "Decoder KV Cache & Encoder Search Reuse",
             "Autoregressive decoding caches past (K, V) inside Masked Multi-Head Attention instead of recomputing prefixes. Meanwhile, the standalone Encoder stack powers both Bi-Encoder retrieval and Cross-Encoder reranking.",
-            "KV cache: append (k_t, v_t) · Bi/Cross-Encoder",
             "Same Encoder blocks — only pooling and input packing change.",
         ),
     };
 
     rsx! {
         aside { class: "nb-sheet tf-arch-sheet",
+            p { class: "emb-cmp-lead", "Where we are in the Transformer: {title}" }
             div { class: "tf-arch-grid",
                 div { class: "tf-arch-canvas",
                     svg {
@@ -841,7 +2193,75 @@ fn TransformerArchDiagram(focus: ArchFocus) -> Element {
                     span { class: "tf-arch-kicker", "{kicker}" }
                     h3 { class: "tf-arch-title", "{title}" }
                     p { class: "tf-arch-desc", "{summary}" }
-                    div { class: "tf-arch-chip", "{shape_chip}" }
+                    div { class: "tf-arch-chip tf-math-eq",
+                        match focus {
+                            ArchFocus::Inputs => rsx! {
+                                span { class: "math-var", "src" } sub { "2×4" }
+                                span { class: "math-op", " · " }
+                                span { class: "math-var", "target_in" } sub { "2×4" }
+                                span { class: "math-op", " · " }
+                                span { class: "math-var", "mask" } sub { "2×4" }
+                            },
+                            ArchFocus::Embeddings => rsx! {
+                                div { class: "tf-mat-eq-grid",
+                                    div { class: "tf-mat-term",
+                                        span { class: "tf-mat-shape", "(2, 4)" }
+                                        span { class: "tf-mat-sym", "src" }
+                                        span { class: "tf-mat-sub", "2 sentences × 4 tokens" }
+                                    }
+                                    span { class: "tf-mat-op", "×" }
+                                    div { class: "tf-mat-term",
+                                        span { class: "tf-mat-shape", "(11, 16)" }
+                                        span { class: "tf-mat-sym", "W" }
+                                        span { class: "tf-mat-sub", "11 vocab × 16 depth" }
+                                    }
+                                    span { class: "tf-mat-op", "=" }
+                                    div { class: "tf-mat-term is-out",
+                                        span { class: "tf-mat-shape", "(2, 4, 16)" }
+                                        span { class: "tf-mat-sym", "x_tokens" }
+                                        span { class: "tf-mat-sub", "2 × 4 × 16 floats" }
+                                    }
+                                }
+                            },
+                            ArchFocus::Positional => rsx! {
+                                span { class: "math-var", "x_tokens" } sub { "2×4×16" }
+                                span { class: "math-op", " · √D + " }
+                                span { class: "math-var", "PE" } sub { "4×16" }
+                                span { class: "math-op", " = " }
+                                span { class: "math-var", "x" } sub { "2×4×16" }
+                            },
+                            ArchFocus::Attention => rsx! {
+                                "softmax("
+                                span { class: "math-var", "Q" } sub { "4×4" }
+                                span { class: "math-op", " · " }
+                                span { class: "math-var", "K" } sup { "T" } sub { "4×4" }
+                                " / √"
+                                span { class: "math-var", "D" } sub { "h" }
+                                " + "
+                                span { class: "math-var", "M" }
+                                ") · "
+                                span { class: "math-var", "V" } sub { "4×4" }
+                            },
+                            ArchFocus::StacksAndHead => rsx! {
+                                span { class: "math-var", "h" } sub { "2×4×16" }
+                                span { class: "math-op", " × " }
+                                span { class: "math-var", "W" } sub { "16×11" }
+                                span { class: "math-op", " = " }
+                                span { class: "math-var", "logits" } sub { "2×4×11" }
+                            },
+                            ArchFocus::CacheAndSearch => rsx! {
+                                span { class: "math-var", "K" } sub { "cache" }
+                                span { class: "math-op", " = concat(" }
+                                span { class: "math-var", "K" } sub { "<t" }
+                                ", "
+                                span { class: "math-var", "k" } sub { "t" }
+                                ")  ·  "
+                                span { class: "math-var", "q" } sub { "1×16" }
+                                span { class: "math-op", " · " }
+                                span { class: "math-var", "d" } sup { "T" } sub { "16×N" }
+                            },
+                        }
+                    }
                     p { class: "tf-arch-note", "{note}" }
                 }
             }
@@ -3531,6 +4951,21 @@ fn ArticleReader(
                                     TokenEmbeddingLab {}
                                 }
                             },
+                            ArticleBlock::EmbeddingComparisonNotebook => rsx! {
+                                div { key: "ec-{idx}", class: "article-nb-wrap",
+                                    EmbeddingComparisonNotebook {}
+                                }
+                            },
+                            ArticleBlock::EmbeddingGotchasNotebook => rsx! {
+                                div { key: "eg-{idx}", class: "article-nb-wrap",
+                                    EmbeddingGotchasNotebook {}
+                                }
+                            },
+                            ArticleBlock::PositionalEncodingNotebook => rsx! {
+                                div { key: "pe-{idx}", class: "article-nb-wrap",
+                                    PositionalEncodingNotebook {}
+                                }
+                            },
                             ArticleBlock::TransformerFlowSketch => rsx! {
                                 div { key: "tf-{idx}", class: "article-nb-wrap",
                                     TransformerFlowSketch {}
@@ -3539,6 +4974,49 @@ fn ArticleReader(
                             ArticleBlock::TransformerArchDiagram(focus) => rsx! {
                                 div { key: "ta-{idx}", class: "article-nb-wrap",
                                     TransformerArchDiagram { focus: *focus }
+                                }
+                            },
+                            ArticleBlock::KeyValueStrip { caption, entries } => rsx! {
+                                div { key: "kv-{idx}", class: "kv-strip-card",
+                                    div { class: "kv-strip-head",
+                                        span { class: "kv-strip-cap", "{caption}" }
+                                        span { class: "kv-strip-legend",
+                                            span { class: "kv-dot is-special" }
+                                            "special"
+                                            span { class: "kv-dot is-word" }
+                                            "words"
+                                        }
+                                    }
+                                    div { class: "kv-strip-scroll",
+                                        table { class: "kv-strip-table",
+                                            tbody {
+                                                tr { class: "kv-row-keys",
+                                                    th { class: "kv-row-lbl", "Token" }
+                                                    for (k, _, is_special) in entries.iter() {
+                                                        td {
+                                                            key: "k-{k}",
+                                                            class: if *is_special { "kv-key is-special" } else { "kv-key is-word" },
+                                                            "{k}"
+                                                        }
+                                                    }
+                                                }
+                                                tr { class: "kv-row-vals",
+                                                    th { class: "kv-row-lbl", "ID" }
+                                                    for (k, v, _) in entries.iter() {
+                                                        td { key: "v-{k}", class: "kv-val", "{v}" }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            },
+                            ArticleBlock::Sidenote { label, body } => rsx! {
+                                aside { key: "sn-{idx}", class: "article-sidenote",
+                                    div { class: "article-sidenote-lbl", "{label}" }
+                                    p { class: "article-sidenote-body",
+                                        InlineProse { text: *body }
+                                    }
                                 }
                             },
                             ArticleBlock::Bullets(items) => rsx! {

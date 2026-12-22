@@ -133,8 +133,19 @@ pub enum ArticleBlock {
     CpuExecutionRaceSketch,
     MemoryLayoutRaceSketch,
     TokenEmbeddingLab,
+    EmbeddingComparisonNotebook,
+    EmbeddingGotchasNotebook,
+    PositionalEncodingNotebook,
     TransformerFlowSketch,
     TransformerArchDiagram(ArchFocus),
+    KeyValueStrip {
+        caption: &'static str,
+        entries: &'static [(&'static str, &'static str, bool)],
+    },
+    Sidenote {
+        label: &'static str,
+        body: &'static str,
+    },
     NotebookChecklist {
         stamp: &'static str,
         lead: &'static str,
@@ -911,47 +922,54 @@ BlogPost {
                 "https://arxiv.org/html/1706.03762v7",
             )),
         },
-        ArticleBlock::Heading("1. Setup, Tokenization, and Why `<eos>` Is Not `<pad>`"),
+        ArticleBlock::Heading("1. Setup & Tokenization"),
         ArticleBlock::Paragraph(
-            "A Transformer never reads English characters directly; it looks up integer IDs from a fixed vocabulary (`<pad>=0`, `<bos>=1`, `<eos>=2`, `<unk>=3`, `<mask>=4`, `<sep>=5`, followed by content words `red=6`, `running=7`, `shoes=8`, `blue=9`, `boots=10`). Because batched matrix multiplication requires a rectangular tensor `[B, S]`, shorter sequences are right-padded with `0` (`<pad>`).",
+            "A Transformer never reads English characters directly; it looks up integer IDs from a fixed vocabulary (special control tokens `0–5`, followed by content words `6–10`). Because batched matrix multiplication requires a rectangular tensor `[B, S]`, shorter sequences are right-padded with `0` (`<pad>`).",
         ),
-        ArticleBlock::Paragraph(
-            "That creates an easy beginner trap: confusing `<eos>` with `<pad>`. In our two-row batch (`[[6, 7, 8, 2], [9, 10, 2, 0]]`), `<eos>` (ID `2`) is a real token the model must learn to predict so generation knows when to stop. `<pad>` (ID `0`) is pure filler that only exists so row 1 fits into the same 4-column matrix as row 0. Every downstream stage — attention keys, cross-entropy loss, and mean pooling — has to ignore `<pad>` explicitly.",
-        ),
+        ArticleBlock::KeyValueStrip {
+            caption: "Toy Vocabulary · V = 11",
+            entries: &[
+                ("<pad>", "0", true),
+                ("<bos>", "1", true),
+                ("<eos>", "2", true),
+                ("<unk>", "3", true),
+                ("<mask>", "4", true),
+                ("<sep>", "5", true),
+                ("red", "6", false),
+                ("running", "7", false),
+                ("shoes", "8", false),
+                ("blue", "9", false),
+                ("boots", "10", false),
+            ],
+        },
+        ArticleBlock::Sidenote {
+            label: "Sidenote · Why <eos> is not <pad>",
+            body: "In our two-row batch (`[[6, 7, 8, 2], [9, 10, 2, 0]]`), `<eos>` (ID `2`) is a real supervised token the model must learn to predict so generation knows when to stop. `<pad>` (ID `0`) is pure filler added only so row 1 fits into the same 4-column matrix as row 0 — every downstream stage (attention keys, cross-entropy loss, and mean pooling) has to ignore `<pad>` explicitly.",
+        },
         ArticleBlock::TransformerArchDiagram(ArchFocus::Inputs),
         ArticleBlock::Code {
             lang: "python",
             code: "import math\nimport torch\nfrom torch import nn\nfrom torch.nn import functional as F\n\ntorch.manual_seed(7)\ntorch.set_num_threads(1)\ntorch.set_printoptions(precision=4, sci_mode=False)\nD, H, DFF = 16, 4, 32\n\nwords = [\"<pad>\", \"<bos>\", \"<eos>\", \"<unk>\", \"<mask>\", \"<sep>\",\n         \"red\", \"running\", \"shoes\", \"blue\", \"boots\"]\nvocab = {w: i for i, w in enumerate(words)}\nPAD, BOS, EOS, UNK, MASK, SEP = range(6)\nV = len(vocab)\n\ndef tokenize(text):\n    return [vocab.get(w, UNK) for w in text.lower().split()]\n\ndef batch_ids(texts):\n    rows = [tokenize(t) + [EOS] for t in texts]\n    width = max(map(len, rows))\n    return torch.tensor([r + [PAD] * (width - len(r)) for r in rows])\n\nsrc = batch_ids([\"red running shoes\", \"blue boots\"])\nsrc_valid = src != PAD\nassert src.shape == (2, 4)\nprint(\"src:\\n\", src)        # [[6, 7, 8, 2], [9, 10, 2, 0]]\nprint(\"green shoes ->\", tokenize(\"green shoes\"))  # [3, 8]",
         },
         ArticleBlock::Heading("2. Why Do We Need a Token Embedding Layer?"),
-        ArticleBlock::Paragraph(
-            "Once text becomes integers, the obvious naive question is: why not pass `[6, 7, 8, 2]` straight into the first linear layer? Because token IDs are arbitrary dictionary row numbers, not measurements. Feeding raw integers invents fake math: `blue (9)` looks numerically closer to `shoes (8)` than `boots (10)` does (`|9 - 8| = 1 < |10 - 8| = 2`), and `boots` looks 'larger' than `red`.",
-        ),
-        ArticleBlock::Paragraph(
-            "One-hot vectors (`[0, 0, ..., 1, ..., 0]`) remove fake ordering, but every word sits on its own orthogonal axis — so `dot(shoes, boots) = 0` with zero shared features, and a realistic 50,000-word vocabulary would waste 50,000 floats per token. `nn.Embedding(V, D, padding_idx=PAD)` solves both problems at once: it is a learnable `[V, D]` lookup table where backpropagation moves related words into similar directions so downstream attention can generalize. Drag the training slider and click any token below to see the table, 2D vector space, and cosine similarities move together:",
-        ),
+        ArticleBlock::EmbeddingComparisonNotebook,
         ArticleBlock::TokenEmbeddingLab,
         ArticleBlock::TransformerArchDiagram(ArchFocus::Embeddings),
         ArticleBlock::Code {
             lang: "python",
             code: "embedding = nn.Embedding(V, D, padding_idx=PAD)\nx_tokens = embedding(src)\nassert x_tokens.shape == (2, 4, D)\nassert torch.equal(x_tokens[1, 3], torch.zeros(D))  # <pad> row is pinned to 0\n\n# Checkpoint: before attention runs, two occurrences of `red` (6) get identical vectors.\npair = embedding(torch.tensor([6, 6]))\nassert torch.equal(pair[0], pair[1])\nprint(\"Embedding table:\", tuple(embedding.weight.shape), \"-> batch:\", tuple(x_tokens.shape))",
         },
+        ArticleBlock::EmbeddingGotchasNotebook,
+        ArticleBlock::Heading("3. Sinusoidal Position Encodings"),
         ArticleBlock::Paragraph(
-            "Notice two subtle details that catch almost everyone the first time. First, before attention runs, two occurrences of `red` look up the exact same row — context comes later. Second, pinning `padding_idx=PAD` keeps row `0` at all zeros in the embedding table, **but it does not make attention ignore padding**: the very next step adds sinusoidal position encodings, immediately turning padded hidden states nonzero.",
+            "Because self-attention treats its input as an unordered set (`red running shoes` and `shoes running red` produce identical pairwise relationships without order), we scale embeddings by `sqrt(D)` and add fixed sinusoidal position encodings (`sin` on even dims, `cos` on odd dims).",
         ),
-        ArticleBlock::Heading("3. Sinusoidal Position Encodings & Full Forward Pass"),
-        ArticleBlock::Paragraph(
-            "Because self-attention treats its input as an unordered set (`red running shoes` and `shoes running red` produce identical pairwise relationships without order), we scale embeddings by `sqrt(D)` and add fixed sinusoidal position encodings (`sin` on even dims, `cos` on odd dims). Low dimensions oscillate rapidly to separate neighboring positions; high dimensions change slowly to encode long-range offsets.",
-        ),
+        ArticleBlock::PositionalEncodingNotebook,
         ArticleBlock::TransformerArchDiagram(ArchFocus::Positional),
         ArticleBlock::Code {
             lang: "python",
             code: "class PositionEncoding(nn.Module):\n    def __init__(self, d=D, max_len=64):\n        super().__init__()\n        assert d % 2 == 0\n        positions = torch.arange(max_len).float().unsqueeze(1)\n        freqs = torch.exp(torch.arange(0, d, 2).float() * (-math.log(10000.0) / d))\n        pe = torch.zeros(max_len, d)\n        pe[:, 0::2] = torch.sin(positions * freqs)\n        pe[:, 1::2] = torch.cos(positions * freqs)\n        self.register_buffer(\"pe\", pe)\n\n    def forward(self, x, offset=0):\n        return x + self.pe[offset : offset + x.size(1)].unsqueeze(0)\n\nposition = PositionEncoding(D)\nx = position(x_tokens * math.sqrt(D))\nassert x.shape == x_tokens.shape\nprint(\"PE(4)[1:3]:\\n\", PositionEncoding(4).pe[1:3])",
         },
-        ArticleBlock::Paragraph(
-            "From there, every Transformer layer alternates two complementary jobs: **Multi-Head Attention** mixes information *across tokens* (each head computing `softmax(Q · Kᵀ / √Dh + M) · V` in its own subspace), and the **Position-Wise Feed-Forward Network** (`D → D_ff → ReLU → D`) mixes *features within each token* independently. Residual highways (`x + sublayer(x)`) and LayerNorm stabilize gradients as blocks stack up to the final vocabulary projection `lm_head`:",
-        ),
-        ArticleBlock::TransformerFlowSketch,
         ArticleBlock::Heading("4. Scaled Dot-Product Attention & The Mask Trap"),
         ArticleBlock::Paragraph(
             "Attention math is small enough to verify by hand. On the three-token toy matrix `[[1, 0], [0, 1], [1, 1]]` with identity projections, the third token (`shoes`) assigns softmax weights `[0.2483, 0.2483, 0.5035]` and outputs `[0.7517, 0.7517]`. Apply a lower-triangular causal mask and the second token (`running`) drops its weight on `shoes` to `0.0000`, shifting its output to `[0.3302, 0.6698]`. Scaling by `√Dh` prevents dot products from growing so large that softmax saturates into near-zero gradients.",
@@ -1004,6 +1022,11 @@ BlogPost {
             lang: "python",
             code: "# Incremental KV cache equivalence check\nstream = torch.randn(1, 5, D)\ncq, ck, cv = [nn.Linear(D, D, bias=False) for _ in range(3)]\nwith torch.no_grad():\n    full, _ = attention(cq(stream), ck(stream), cv(stream), torch.ones(5, 5, dtype=torch.bool).tril())\n    ks, vs, outs = [], [], []\n    for t in range(stream.size(1)):\n        cur = stream[:, t : t + 1]\n        ks.append(ck(cur)); vs.append(cv(cur))\n        z, _ = attention(cq(cur), torch.cat(ks, dim=1), torch.cat(vs, dim=1))\n        outs.append(z)\n    assert torch.allclose(torch.cat(outs, dim=1), full, atol=1e-6)\n\n# Search data flow (bi-encoder pooling + cross-encoder joint score)\ndef mean_pool(states, ids):\n    keep = (ids >= 6).unsqueeze(-1)  # exclude <pad> and special tokens\n    return (states * keep).sum(1) / keep.sum(1)\n\nwith torch.no_grad():\n    q_ids, d_ids = batch_ids([\"red shoes\"]), batch_ids([\"red running shoes\", \"blue boots\"])\n    q_vec = F.normalize(mean_pool(model.encode(q_ids), q_ids), dim=-1)\n    d_vecs = F.normalize(mean_pool(model.encode(d_ids), d_ids), dim=-1)\n    print(\"Bi-encoder similarities (illustrative):\", q_vec @ d_vecs.T)\n\n    pair = torch.tensor([[BOS] + tokenize(\"red shoes\") + [SEP] + tokenize(\"red running shoes\") + [EOS]])\n    print(\"Cross-encoder score (untrained):\", nn.Linear(D, 1)(model.encode(pair)[:, 0]).item())",
         },
+        ArticleBlock::Heading("7. End-to-End Review: Full Forward Pass"),
+        ArticleBlock::Paragraph(
+            "Now that every piece is in place, step through the full forward pass end-to-end — watching how **Multi-Head Attention** mixes information *across tokens* (`[2, 4, 4, 4]`), how the **Feed-Forward Network** (`16 → 32 → 16`) transforms features *within each token*, and how tensor shapes flow from raw `src [2, 4]` all the way to vocabulary logits `[2, 4, 11]`. Use **← Prev / Next →** or click any of the 8 stages below:",
+        ),
+        ArticleBlock::TransformerFlowSketch,
     ],
     references: &[
         ArticleReference {
