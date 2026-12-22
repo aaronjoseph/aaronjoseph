@@ -9,6 +9,486 @@ enum BlogLayoutMode {
     ByTopic,
 }
 
+#[derive(Clone, Copy)]
+struct EmbToken {
+    id: usize,
+    word: &'static str,
+    color: &'static str,
+    plot: bool,
+    start: [f32; 4],
+    end: [f32; 4],
+}
+
+const EMB_VOCAB: &[EmbToken] = &[
+    EmbToken { id: 0, word: "<pad>", color: "#848292", plot: true, start: [0.00, 0.00, 0.00, 0.00], end: [0.00, 0.00, 0.00, 0.00] },
+    EmbToken { id: 1, word: "<bos>", color: "#5b7c99", plot: false, start: [-0.31, 0.52, -0.18, 0.32], end: [-0.21, 0.44, -0.18, 0.32] },
+    EmbToken { id: 2, word: "<eos>", color: "#5b7c99", plot: true, start: [0.55, 0.15, 0.41, -0.29], end: [-0.55, -0.52, 0.44, -0.31] },
+    EmbToken { id: 3, word: "<unk>", color: "#848292", plot: false, start: [-0.35, -0.12, 0.09, 0.27], end: [-0.35, -0.12, 0.09, 0.27] },
+    EmbToken { id: 4, word: "<mask>", color: "#848292", plot: false, start: [0.05, 0.29, -0.44, -0.15], end: [0.05, 0.29, -0.44, -0.15] },
+    EmbToken { id: 5, word: "<sep>", color: "#848292", plot: false, start: [-0.14, 0.11, 0.52, -0.08], end: [-0.14, 0.11, 0.52, -0.08] },
+    EmbToken { id: 6, word: "red", color: "#d97c60", plot: true, start: [0.62, -0.55, -0.34, 0.48], end: [-0.74, 0.61, 0.22, -0.19] },
+    EmbToken { id: 7, word: "running", color: "#7b7296", plot: true, start: [-0.15, -0.32, 0.61, -0.40], end: [0.14, -0.68, -0.46, 0.35] },
+    EmbToken { id: 8, word: "shoes", color: "#3f7c66", plot: true, start: [-0.70, 0.25, 0.44, -0.51], end: [0.78, 0.42, -0.31, 0.65] },
+    EmbToken { id: 9, word: "blue", color: "#d97c60", plot: true, start: [-0.48, -0.62, 0.52, 0.17], end: [-0.66, 0.50, 0.28, -0.24] },
+    EmbToken { id: 10, word: "boots", color: "#3f7c66", plot: true, start: [0.22, 0.72, -0.58, -0.12], end: [0.70, 0.30, -0.27, 0.59] },
+];
+
+fn lerp_vec4(a: [f32; 4], b: [f32; 4], t: f32) -> [f32; 4] {
+    [
+        a[0] + (b[0] - a[0]) * t,
+        a[1] + (b[1] - a[1]) * t,
+        a[2] + (b[2] - a[2]) * t,
+        a[3] + (b[3] - a[3]) * t,
+    ]
+}
+
+fn cosine_vec4(a: [f32; 4], b: [f32; 4]) -> f32 {
+    let dot = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
+    let na = (a[0] * a[0] + a[1] * a[1] + a[2] * a[2] + a[3] * a[3]).sqrt();
+    let nb = (b[0] * b[0] + b[1] * b[1] + b[2] * b[2] + b[3] * b[3]).sqrt();
+    if na == 0.0 || nb == 0.0 {
+        0.0
+    } else {
+        dot / (na * nb)
+    }
+}
+
+/// Interactive Token Embedding Table + 2D Vector Space + Training Slider lab.
+#[component]
+fn TokenEmbeddingLab() -> Element {
+    let mut progress = use_signal(|| 100u32);
+    let mut selected_id = use_signal(|| 8usize);
+    let mut selected_cell = use_signal(|| Some((0usize, 2usize)));
+
+    let t = (progress() as f32) / 100.0;
+    let step = (t * 250.0).round() as u32;
+    let phase = if step == 0 {
+        "Init (Random)"
+    } else if step < 140 {
+        "Learning"
+    } else {
+        "Clustered"
+    };
+
+    let batch: [[usize; 4]; 2] = [[6, 7, 8, 2], [9, 10, 2, 0]];
+    let sel_tok = &EMB_VOCAB[selected_id()];
+    let sel_vec = lerp_vec4(sel_tok.start, sel_tok.end, t);
+
+    let vec_by_id = |id: usize| lerp_vec4(EMB_VOCAB[id].start, EMB_VOCAB[id].end, t);
+    let sim_pairs: [(&str, &str, &str, f32); 4] = [
+        ("shoes", "boots", "Related (footwear)", cosine_vec4(vec_by_id(8), vec_by_id(10))),
+        ("red", "blue", "Related (colors)", cosine_vec4(vec_by_id(6), vec_by_id(9))),
+        ("shoes", "red", "Different roles", cosine_vec4(vec_by_id(8), vec_by_id(6))),
+        ("<pad>", "shoes", "Zero vector (pad)", cosine_vec4(vec_by_id(0), vec_by_id(8))),
+    ];
+
+    let cx = 240.0_f32;
+    let cy = 135.0_f32;
+    let sx = 190.0_f32;
+    let sy = 108.0_f32;
+    let cluster_op = if t > 0.6 {
+        format!("{:.2}", ((t - 0.6) / 0.4) * 0.22)
+    } else {
+        "0.00".to_string()
+    };
+
+    rsx! {
+        div { class: "nb-sheet tf-lab-sheet",
+            div { class: "nb-sheet-head tf-lab-head",
+                span { class: "nb-stamp", "Interactive Lab · nn.Embedding(V=11, D=16, padding_idx=0)" }
+                div { class: "tf-slider-wrap",
+                    label { class: "tf-slider-lbl", r#for: "tf-train-slider", "Training" }
+                    input {
+                        id: "tf-train-slider",
+                        class: "tf-slider",
+                        r#type: "range",
+                        min: "0",
+                        max: "100",
+                        value: "{progress()}",
+                        oninput: move |e| {
+                            if let Ok(v) = e.value().parse::<u32>() {
+                                progress.set(v);
+                            }
+                        },
+                    }
+                    span { class: "tf-step-pill", "Step {step} · {phase}" }
+                }
+            }
+
+            // Batch token selector
+            div { class: "tf-batch-box",
+                div { class: "tf-batch-meta",
+                    span { "Click any token in src [2, 4] → x_tokens [2, 4, D]" }
+                    span { class: "tf-mono-hint", "d0 & d1 drive the 2D plot" }
+                }
+                for (r, row_ids) in batch.iter().enumerate() {
+                    div { key: "brow-{r}", class: "tf-batch-row",
+                        span { class: "tf-row-tag", "Row {r}:" }
+                        div { class: "tf-chip-group",
+                            for (c, &tid) in row_ids.iter().enumerate() {
+                                {
+                                    let tok = &EMB_VOCAB[tid];
+                                    let is_sel = selected_cell() == Some((r, c));
+                                    rsx! {
+                                        button {
+                                            key: "bcell-{r}-{c}",
+                                            r#type: "button",
+                                            class: if is_sel { "tf-tok-btn is-selected" } else { "tf-tok-btn" },
+                                            onclick: move |_| {
+                                                selected_id.set(tid);
+                                                selected_cell.set(Some((r, c)));
+                                            },
+                                            "{tok.word} ({tid})"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Main 2-column workspace: Table left, 2D plot + bars + cosine right
+            div { class: "tf-lab-grid",
+                // Left: Embedding Table
+                div { class: "tf-card",
+                    div { class: "tf-card-head",
+                        span { class: "tf-card-title", "Embedding Table · weight [11, D]" }
+                        span { class: "tf-pad-badge", "padding_idx = 0" }
+                    }
+                    div { class: "tf-table-scroll",
+                        table { class: "tf-emb-table",
+                            thead {
+                                tr {
+                                    th { "ID" }
+                                    th { "Token" }
+                                    th { "d0" }
+                                    th { "d1" }
+                                    th { "d2" }
+                                    th { "d3" }
+                                }
+                            }
+                            tbody {
+                                for tok in EMB_VOCAB {
+                                    {
+                                        let v = lerp_vec4(tok.start, tok.end, t);
+                                        let is_sel = tok.id == selected_id();
+                                        let tid = tok.id;
+                                        rsx! {
+                                            tr {
+                                                key: "erow-{tid}",
+                                                class: if is_sel { "is-selected" } else { "" },
+                                                onclick: move |_| {
+                                                    selected_id.set(tid);
+                                                    selected_cell.set(None);
+                                                },
+                                                td { "{tid}" }
+                                                td { class: "tf-tok-cell", "{tok.word}" }
+                                                td { "{v[0]:+.2}" }
+                                                td { "{v[1]:+.2}" }
+                                                td { "{v[2]:+.2}" }
+                                                td { "{v[3]:+.2}" }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Right: 2D Space + Vector Bars & Cosine Readout
+                div { class: "tf-right-col",
+                    div { class: "tf-card",
+                        div { class: "tf-card-head",
+                            span { class: "tf-card-title", "2D Embedding Space (d0 vs d1)" }
+                            div { class: "tf-legend",
+                                span { class: "tf-leg-item", span { class: "tf-dot", style: "background:#d97c60" } "Colors" }
+                                span { class: "tf-leg-item", span { class: "tf-dot", style: "background:#3f7c66" } "Footwear" }
+                                span { class: "tf-leg-item", span { class: "tf-dot", style: "background:#7b7296" } "Action" }
+                                span { class: "tf-leg-item", span { class: "tf-dot", style: "background:#5b7c99" } "<eos>" }
+                            }
+                        }
+                        div { class: "tf-svg-box",
+                            svg {
+                                view_box: "0 0 480 270",
+                                class: "tf-scatter-svg",
+                                role: "img",
+                                "aria-label": "2D token embedding vector space",
+                                line { x1: "22", y1: "{cy}", x2: "458", y2: "{cy}", stroke: "rgba(50,50,61,0.16)", stroke_dasharray: "4 4" }
+                                line { x1: "{cx}", y1: "18", x2: "{cx}", y2: "252", stroke: "rgba(50,50,61,0.16)", stroke_dasharray: "4 4" }
+                                text { x: "454", y: "{cy - 6.0}", text_anchor: "end", font_size: "11", fill: "#6e6c7c", "d0" }
+                                text { x: "{cx + 7.0}", y: "28", font_size: "11", fill: "#6e6c7c", "d1" }
+
+                                ellipse { cx: "{cx - 0.70 * sx}", cy: "{cy - 0.56 * sy}", rx: "50", ry: "32", fill: "#d97c60", opacity: "{cluster_op}" }
+                                ellipse { cx: "{cx + 0.74 * sx}", cy: "{cy - 0.36 * sy}", rx: "50", ry: "32", fill: "#3f7c66", opacity: "{cluster_op}" }
+
+                                for tok in EMB_VOCAB.iter().filter(|e| e.plot) {
+                                    {
+                                        let v = lerp_vec4(tok.start, tok.end, t);
+                                        let px = cx + v[0] * sx;
+                                        let py = cy - v[1] * sy;
+                                        let is_sel = tok.id == selected_id();
+                                        let tid = tok.id;
+                                        let lx = px + 10.0;
+                                        let ly = if tid == 0 { py + 15.0 } else { py + 4.0 };
+                                        let r = if tid == 0 { "5" } else { "7" };
+                                        rsx! {
+                                            g {
+                                                key: "pt-{tid}",
+                                                class: "tf-svg-pt",
+                                                onclick: move |_| {
+                                                    selected_id.set(tid);
+                                                    selected_cell.set(None);
+                                                },
+                                                line {
+                                                    x1: "{cx}", y1: "{cy}", x2: "{px}", y2: "{py}",
+                                                    stroke: "{tok.color}",
+                                                    stroke_width: if is_sel { "2.4" } else { "1.4" },
+                                                    opacity: if is_sel { "0.85" } else { "0.42" },
+                                                }
+                                                if is_sel {
+                                                    circle { cx: "{px}", cy: "{py}", r: "11.5", fill: "none", stroke: "#3f7c66", stroke_width: "2" }
+                                                }
+                                                circle { cx: "{px}", cy: "{py}", r: "{r}", fill: "{tok.color}" }
+                                                text {
+                                                    x: "{lx}", y: "{ly}",
+                                                    font_size: "12",
+                                                    font_weight: if is_sel { "700" } else { "600" },
+                                                    fill: "#32323d",
+                                                    "{tok.word}"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    div { class: "tf-sub-grid",
+                        // Selected vector bars
+                        div { class: "tf-card",
+                            div { class: "tf-card-head",
+                                span { class: "tf-card-title", "Selected · {sel_tok.word} ({sel_tok.id})" }
+                            }
+                            div { class: "tf-bars",
+                                for (i, val) in sel_vec.iter().enumerate() {
+                                    {
+                                        let pct = (val.abs() * 100.0).min(100.0);
+                                        let bg = if *val >= 0.0 { "#3f7c66" } else { "#d97c60" };
+                                        rsx! {
+                                            div { key: "bar-{i}", class: "tf-bar-row",
+                                                div { class: "tf-bar-lbls",
+                                                    span { "d{i}" }
+                                                    span { "{val:+.2}" }
+                                                }
+                                                div { class: "tf-bar-track",
+                                                    div { class: "tf-bar-fill", style: "width:{pct:.0}%; background:{bg};" }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Cosine similarity readout
+                        div { class: "tf-card",
+                            div { class: "tf-card-head",
+                                span { class: "tf-card-title", "Cosine Similarity (d0–d3)" }
+                            }
+                            div { class: "tf-sim-list",
+                                for (a, b, note, sim) in sim_pairs {
+                                    {
+                                        let cls = if sim > 0.7 {
+                                            "tf-sim-val is-high"
+                                        } else if sim < 0.0 {
+                                            "tf-sim-val is-low"
+                                        } else {
+                                            "tf-sim-val"
+                                        };
+                                        rsx! {
+                                            div { key: "sim-{a}-{b}", class: "tf-sim-row",
+                                                div {
+                                                    div { class: "tf-sim-pair", "{a} ↔ {b}" }
+                                                    div { class: "tf-sim-note", "{note}" }
+                                                }
+                                                span { class: "{cls}", "{sim:+.2}" }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Live animated PlanetScale-style SVG walking one batch (`red running shoes`) through
+/// the Transformer forward pass with exact tensor shapes at each stage.
+#[component]
+fn TransformerFlowSketch() -> Element {
+    let mut paused = use_signal(|| false);
+
+    use_effect(move || {
+        document::eval(
+            r#"
+            (function() {
+                const root = document.getElementById('tf-flow-visual');
+                if (!root || root.dataset.bound === '1') return;
+                root.dataset.bound = '1';
+
+                const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+                const wire = root.querySelector('#tf-wire');
+                const pkt = root.querySelector('#tf-pkt');
+                const stages = Array.from(root.querySelectorAll('[data-tf-stage]'));
+                const shapeReadout = root.querySelector('#tf-shape-readout');
+                if (!wire || !pkt) return;
+
+                const shapes = [
+                    'src [2, 4] · u32 IDs',
+                    'x [2, 4, 16] · Embed·√D + PE',
+                    'weights [2, 4, 4, 4] · Q·Kᵀ/√Dh + Mask',
+                    'h [2, 4, 16] · Residual + LN + FFN',
+                    'logits [2, 4, 11] · Vocab Scores'
+                ];
+                const totalLen = wire.getTotalLength();
+                const cycleMs = 6400;
+
+                const render = (p) => {
+                    const pt = wire.getPointAtLength(p * totalLen);
+                    pkt.setAttribute('transform', `translate(${pt.x.toFixed(1)} ${pt.y.toFixed(1)})`);
+                    const idx = Math.min(stages.length - 1, Math.floor(p * stages.length));
+                    stages.forEach((el, i) => el.classList.toggle('is-active', i === idx));
+                    if (shapeReadout) shapeReadout.textContent = shapes[idx] || '';
+                };
+
+                if (reduced) {
+                    render(0.55);
+                    return;
+                }
+
+                let inView = true;
+                let elapsed = 0;
+                let lastTs = 0;
+
+                const step = (ts) => {
+                    if (!document.body.contains(root)) return;
+                    if (!lastTs) lastTs = ts;
+                    const dt = Math.min(64, ts - lastTs);
+                    lastTs = ts;
+                    if (root.dataset.paused !== '1' && inView) {
+                        elapsed = (elapsed + dt) % cycleMs;
+                        render(elapsed / cycleMs);
+                    }
+                    requestAnimationFrame(step);
+                };
+
+                if ('IntersectionObserver' in window) {
+                    const io = new IntersectionObserver((entries) => {
+                        entries.forEach((e) => { inView = e.isIntersecting; });
+                    }, { threshold: 0.1 });
+                    io.observe(root);
+                }
+
+                render(0.12);
+                requestAnimationFrame(step);
+            })();
+            "#,
+        );
+    });
+
+    use_effect(move || {
+        let p = if paused() { "1" } else { "0" };
+        let js = format!(
+            "const r = document.getElementById('tf-flow-visual'); if (r) r.dataset.paused = '{p}';"
+        );
+        document::eval(&js);
+    });
+
+    rsx! {
+        div { id: "tf-flow-visual", class: "nb-sheet anim-race-sheet",
+            div { class: "nb-sheet-head",
+                span { class: "nb-stamp", "Live Forward Pass · red running shoes" }
+                div { class: "tf-flow-controls",
+                    span { id: "tf-shape-readout", class: "anim-stat-chip", "src [2, 4] · u32 IDs" }
+                    button {
+                        class: "anim-ctrl-btn",
+                        r#type: "button",
+                        onclick: move |_| paused.toggle(),
+                        if paused() { "▶ Play" } else { "❚❚ Pause" }
+                    }
+                }
+            }
+
+            div { class: "tf-flow-svg-wrap",
+                svg {
+                    view_box: "0 0 840 164",
+                    class: "tf-flow-svg",
+                    role: "img",
+                    "aria-label": "Animated Transformer forward pass from token IDs to vocabulary logits",
+                    // Connecting wire
+                    path {
+                        id: "tf-wire",
+                        d: "M 84 82 L 756 82",
+                        fill: "none",
+                        stroke: "rgba(63, 124, 102, 0.35)",
+                        stroke_width: "2.5",
+                        stroke_dasharray: "6 5",
+                    }
+                    // Stage 0: Token IDs
+                    g { class: "anim-step-box is-rs", "data-tf-stage": "0",
+                        rect { x: "14", y: "34", width: "140", height: "96", rx: "14" }
+                        text { x: "84", y: "66", text_anchor: "middle", font_size: "12.5", font_weight: "700", "1. Token IDs" }
+                        text { x: "84", y: "88", text_anchor: "middle", font_size: "11", font_family: "var(--font-mono)", "[6, 7, 8, 2]" }
+                        text { x: "84", y: "110", text_anchor: "middle", font_size: "10.5", fill: "#6e6c7c", "shape [2, 4]" }
+                    }
+                    // Stage 1: Embed + PE
+                    g { class: "anim-step-box is-rs", "data-tf-stage": "1",
+                        rect { x: "180", y: "34", width: "144", height: "96", rx: "14" }
+                        text { x: "252", y: "66", text_anchor: "middle", font_size: "12.5", font_weight: "700", "2. Embed + PE" }
+                        text { x: "252", y: "88", text_anchor: "middle", font_size: "11", font_family: "var(--font-mono)", "E[id]·√D + sin/cos" }
+                        text { x: "252", y: "110", text_anchor: "middle", font_size: "10.5", fill: "#6e6c7c", "shape [2, 4, 16]" }
+                    }
+                    // Stage 2: Multi-Head Attention
+                    g { class: "anim-step-box", "data-tf-stage": "2",
+                        rect { x: "350", y: "34", width: "148", height: "96", rx: "14" }
+                        text { x: "424", y: "66", text_anchor: "middle", font_size: "12.5", font_weight: "700", "3. Multi-Head Attn" }
+                        text { x: "424", y: "88", text_anchor: "middle", font_size: "11", font_family: "var(--font-mono)", "softmax(QKᵀ/√Dh+M)" }
+                        text { x: "424", y: "110", text_anchor: "middle", font_size: "10.5", fill: "#6e6c7c", "4 heads · [2,4,4,4]" }
+                    }
+                    // Stage 3: Residual + LN + FFN
+                    g { class: "anim-step-box is-rs", "data-tf-stage": "3",
+                        rect { x: "524", y: "34", width: "144", height: "96", rx: "14" }
+                        text { x: "596", y: "66", text_anchor: "middle", font_size: "12.5", font_weight: "700", "4. LN + FFN" }
+                        text { x: "596", y: "88", text_anchor: "middle", font_size: "11", font_family: "var(--font-mono)", "16 → 32 → ReLU → 16" }
+                        text { x: "596", y: "110", text_anchor: "middle", font_size: "10.5", fill: "#6e6c7c", "shape [2, 4, 16]" }
+                    }
+                    // Stage 4: Logits
+                    g { class: "anim-step-box", "data-tf-stage": "4",
+                        rect { x: "694", y: "34", width: "132", height: "96", rx: "14" }
+                        text { x: "760", y: "66", text_anchor: "middle", font_size: "12.5", font_weight: "700", "5. LM Head" }
+                        text { x: "760", y: "88", text_anchor: "middle", font_size: "11", font_family: "var(--font-mono)", "raw logits (V=11)" }
+                        text { x: "760", y: "110", text_anchor: "middle", font_size: "10.5", fill: "#6e6c7c", "shape [2, 4, 11]" }
+                    }
+                    // Animated token packet
+                    g { id: "tf-pkt", transform: "translate(84 82)",
+                        circle { r: "8.5", fill: "#d97c60", opacity: "0.24" }
+                        circle { r: "5", fill: "#d97c60", stroke: "#faf8f3", stroke_width: "1.5" }
+                    }
+                }
+            }
+            p { class: "anim-caption",
+                "Attention mixes information across tokens (O(n²D)); the FFN transforms features inside each token independently."
+            }
+        }
+    }
+}
+
 /// Live animated PlanetScale-style SVG comparing `user.age + 1` in Python (Interpreter)
 /// vs. Rust (Native Code) using requestAnimationFrame + SVG getPointAtLength() + IntersectionObserver.
 #[component]
@@ -2301,6 +2781,16 @@ fn ArticleReader(
                             ArticleBlock::MemoryLayoutRaceSketch => rsx! {
                                 div { key: "mr-{idx}", class: "article-nb-wrap",
                                     MemoryLayoutRaceSketch {}
+                                }
+                            },
+                            ArticleBlock::TokenEmbeddingLab => rsx! {
+                                div { key: "te-{idx}", class: "article-nb-wrap",
+                                    TokenEmbeddingLab {}
+                                }
+                            },
+                            ArticleBlock::TransformerFlowSketch => rsx! {
+                                div { key: "tf-{idx}", class: "article-nb-wrap",
+                                    TransformerFlowSketch {}
                                 }
                             },
                             ArticleBlock::Bullets(items) => rsx! {

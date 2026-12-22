@@ -4302,3 +4302,374 @@ footer {
     text-align: center;
   }
 }
+
+/* =========================================================
+   Interactive Token Embedding Lab & Transformer Flow Visual
+   ========================================================= */
+
+.tf-lab-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.tf-lab-head {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.tf-slider-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.tf-slider-lbl {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #5e5d6b;
+}
+
+.tf-slider {
+  width: 148px;
+  accent-color: #3f7c66;
+  cursor: pointer;
+}
+
+.tf-step-pill {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #e1ede7;
+  color: #265947;
+  border: 1px solid rgba(63, 124, 102, 0.25);
+  font-variant-numeric: tabular-nums;
+}
+
+.tf-batch-box {
+  background: rgba(250, 248, 243, 0.92);
+  border: 1px solid rgba(50, 50, 61, 0.1);
+  border-radius: 16px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tf-batch-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.78rem;
+  color: #5e5d6b;
+}
+
+.tf-mono-hint {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+}
+
+.tf-batch-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.tf-row-tag {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #6e6c7c;
+  min-width: 48px;
+}
+
+.tf-chip-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tf-tok-btn {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  padding: 5px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(50, 50, 61, 0.14);
+  background: #f2eee6;
+  color: #32323d;
+  cursor: pointer;
+  transition: transform 0.12s ease, background 0.14s ease, border-color 0.14s ease;
+}
+
+.tf-tok-btn:hover {
+  border-color: #3f7c66;
+  transform: translateY(-1px);
+}
+
+.tf-tok-btn.is-selected {
+  background: #3f7c66;
+  color: #faf8f3;
+  border-color: #3f7c66;
+  font-weight: 700;
+}
+
+.tf-lab-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.tf-right-col {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.tf-sub-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.tf-card {
+  background: #faf8f3;
+  border: 1px solid rgba(50, 50, 61, 0.1);
+  border-radius: 16px;
+  padding: 13px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.tf-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.tf-card-title {
+  font-family: var(--font-mono);
+  font-size: 0.73rem;
+  font-weight: 700;
+  color: #32323d;
+}
+
+.tf-pad-badge {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #f2e8cd;
+  color: #8a5614;
+}
+
+.tf-table-scroll {
+  overflow-x: auto;
+}
+
+.tf-emb-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--font-mono);
+  font-size: 0.73rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.tf-emb-table th {
+  text-align: left;
+  padding: 5px 6px;
+  color: #6e6c7c;
+  border-bottom: 1px solid rgba(50, 50, 61, 0.14);
+  font-weight: 700;
+}
+
+.tf-emb-table td {
+  padding: 5px 6px;
+  border-bottom: 1px solid rgba(50, 50, 61, 0.07);
+  color: #32323d;
+}
+
+.tf-emb-table tbody tr {
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.tf-emb-table tbody tr:hover {
+  background: #f2eee6;
+}
+
+.tf-emb-table tbody tr.is-selected {
+  background: #3f7c66;
+}
+
+.tf-emb-table tbody tr.is-selected td {
+  color: #faf8f3;
+  font-weight: 700;
+}
+
+.tf-tok-cell {
+  font-weight: 700;
+}
+
+.tf-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 0.7rem;
+  color: #5e5d6b;
+}
+
+.tf-leg-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.tf-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.tf-svg-box {
+  background: #f2eee6;
+  border: 1px solid rgba(50, 50, 61, 0.09);
+  border-radius: 12px;
+  padding: 6px;
+  overflow-x: auto;
+}
+
+.tf-scatter-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.tf-svg-pt {
+  cursor: pointer;
+}
+
+.tf-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.tf-bar-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.tf-bar-lbls {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: #4a4a58;
+  font-variant-numeric: tabular-nums;
+}
+
+.tf-bar-track {
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background: #e7e0d3;
+  overflow: hidden;
+}
+
+.tf-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.12s ease;
+}
+
+.tf-sim-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tf-sim-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid rgba(50, 50, 61, 0.08);
+}
+
+.tf-sim-row:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.tf-sim-pair {
+  font-family: var(--font-mono);
+  font-size: 0.73rem;
+  font-weight: 700;
+  color: #32323d;
+}
+
+.tf-sim-note {
+  font-size: 0.69rem;
+  color: #6e6c7c;
+}
+
+.tf-sim-val {
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #32323d;
+}
+
+.tf-sim-val.is-high {
+  color: #2c6350;
+}
+
+.tf-sim-val.is-low {
+  color: #848292;
+}
+
+.tf-flow-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.tf-flow-svg-wrap {
+  width: 100%;
+  overflow-x: auto;
+  padding: 6px 2px;
+}
+
+.tf-flow-svg {
+  width: 100%;
+  min-width: 680px;
+  height: auto;
+  display: block;
+}
+
+@media (max-width: 820px) {
+  .tf-lab-grid {
+    grid-template-columns: 1fr;
+  }
+  .tf-sub-grid {
+    grid-template-columns: 1fr;
+  }
+}
