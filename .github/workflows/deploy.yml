@@ -59,6 +59,7 @@ jobs:
           OUT_DIR="target/dx/aaronjoseph/release/web/public"
           touch "$OUT_DIR/.nojekyll"
           cp "$OUT_DIR/index.html" "$OUT_DIR/404.html"
+          printf 'google-site-verification: googleeaa8886fbd278ece.html\n' > "$OUT_DIR/googleeaa8886fbd278ece.html"
 
           # Generate robots.txt and sitemap.xml listing the homepage + all blog posts
           printf 'User-agent: *\nAllow: /\nSitemap: %s/sitemap.xml\n' "$BASE_URL" > "$OUT_DIR/robots.txt"
