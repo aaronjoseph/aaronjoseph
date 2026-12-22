@@ -3295,7 +3295,10 @@ fn ArticleReader(
                  if (md) md.setAttribute('content', '{doc_desc}'); \
                  let lc = document.querySelector('link[rel=\"canonical\"]'); \
                  if (!lc) {{ lc = document.createElement('link'); lc.setAttribute('rel', 'canonical'); document.head.appendChild(lc); }} \
-                 lc.setAttribute('href', '{doc_canonical}');"
+                 lc.setAttribute('href', '{doc_canonical}'); \
+                 if (typeof window.gtag === 'function') {{ \
+                   window.gtag('event', 'page_view', {{ page_title: '{doc_title}', page_location: '{doc_canonical}' }}); \
+                 }}"
             );
             document::eval(&js);
         });
