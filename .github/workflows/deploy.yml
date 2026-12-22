@@ -48,13 +48,35 @@ jobs:
       - name: Build Dioxus WebAssembly bundle
         run: |
           REPO_NAME="${GITHUB_REPOSITORY#*/}"
+          OWNER_NAME="${GITHUB_REPOSITORY%%/*}"
           if [[ "$REPO_NAME" == *.github.io ]]; then
+            BASE_URL="https://${OWNER_NAME}.github.io"
             dx build --platform web --release
           else
+            BASE_URL="https://${OWNER_NAME}.github.io/${REPO_NAME}"
             dx build --platform web --release --base-path "$REPO_NAME"
           fi
-          touch target/dx/aaronjoseph/release/web/public/.nojekyll
-          cp target/dx/aaronjoseph/release/web/public/index.html target/dx/aaronjoseph/release/web/public/404.html
+          OUT_DIR="target/dx/aaronjoseph/release/web/public"
+          touch "$OUT_DIR/.nojekyll"
+          cp "$OUT_DIR/index.html" "$OUT_DIR/404.html"
+
+          # Generate robots.txt and sitemap.xml listing the homepage + all blog posts
+          printf 'User-agent: *\nAllow: /\nSitemap: %s/sitemap.xml\n' "$BASE_URL" > "$OUT_DIR/robots.txt"
+
+          BASE_URL="$BASE_URL" OUT_DIR="$OUT_DIR" python3 -c '
+          import os, re, pathlib, datetime
+          base_url = os.environ["BASE_URL"].rstrip("/")
+          out_dir = pathlib.Path(os.environ["OUT_DIR"])
+          data_rs = pathlib.Path("src/data.rs").read_text(encoding="utf-8")
+          slugs = re.findall(r"slug:\s*\"([^\"]+)\"", data_rs)
+          today = datetime.date.today().isoformat()
+          urls = [f"  <url>\n    <loc>{base_url}/</loc>\n    <lastmod>{today}</lastmod>\n    <priority>1.0</priority>\n  </url>"]
+          for slug in slugs:
+              urls.append(f"  <url>\n    <loc>{base_url}/?blog={slug}</loc>\n    <lastmod>{today}</lastmod>\n    <priority>0.8</priority>\n  </url>")
+          sitemap = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n" + "\n".join(urls) + "\n</urlset>\n"
+          (out_dir / "sitemap.xml").write_text(sitemap, encoding="utf-8")
+          print(f"Generated sitemap.xml with {len(urls)} URLs")
+          '
 
       - name: Setup Pages
         uses: actions/configure-pages@v5

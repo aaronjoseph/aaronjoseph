@@ -1,7 +1,7 @@
 use dioxus::prelude::*;
 
 use crate::components::systems::{NotebookFieldNotes, RichTitle};
-use crate::data::{ArticleBlock, BLOG_POSTS};
+use crate::data::{ArchFocus, ArticleBlock, ArticleReference, BLOG_POSTS};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum BlogLayoutMode {
@@ -484,6 +484,366 @@ fn TransformerFlowSketch() -> Element {
             }
             p { class: "anim-caption",
                 "Attention mixes information across tokens (O(n²D)); the FFN transforms features inside each token independently."
+            }
+        }
+    }
+}
+
+/// Handcrafted Vaswani et al. (2017) Encoder–Decoder Transformer architecture diagram
+/// inside the site's warm cream ruled notebook surface, highlighting the active module
+/// for each code section.
+#[component]
+fn TransformerArchDiagram(focus: ArchFocus) -> Element {
+    let op = |active: bool| if active { "1" } else { "0.26" };
+    let sw = |active: bool| if active { "2.3" } else { "1.2" };
+
+    let hi_inputs = matches!(focus, ArchFocus::Inputs);
+    let hi_emb = matches!(focus, ArchFocus::Embeddings);
+    let hi_pe = matches!(focus, ArchFocus::Positional);
+    let hi_enc_attn = matches!(focus, ArchFocus::Attention | ArchFocus::StacksAndHead | ArchFocus::CacheAndSearch);
+    let hi_dec_masked = matches!(focus, ArchFocus::Attention | ArchFocus::StacksAndHead | ArchFocus::CacheAndSearch);
+    let hi_dec_cross = matches!(focus, ArchFocus::Attention | ArchFocus::StacksAndHead);
+    let hi_ffn = matches!(focus, ArchFocus::StacksAndHead | ArchFocus::CacheAndSearch);
+    let hi_norm = matches!(focus, ArchFocus::StacksAndHead);
+    let hi_head = matches!(focus, ArchFocus::StacksAndHead);
+    let hi_enc_box = matches!(focus, ArchFocus::StacksAndHead | ArchFocus::CacheAndSearch);
+    let hi_dec_box = matches!(focus, ArchFocus::StacksAndHead);
+
+    let (kicker, title, summary, shape_chip, note) = match focus {
+        ArchFocus::Inputs => (
+            "Section 1 · Active Stage",
+            "Inputs & Shifted Outputs",
+            "Raw phrases are tokenized into integer IDs, terminated with <eos>, and right-padded with <pad> into a rectangular [B, S] batch. During training, decoder inputs are shifted right with a leading <bos>.",
+            "src, target_in: [2, 4] · src_valid: [2, 4]",
+            "<eos> is a real supervised target; <pad> is masked filler.",
+        ),
+        ArchFocus::Embeddings => (
+            "Section 2 · Active Stage",
+            "Input & Output Embeddings",
+            "Each discrete token ID indexes one trainable D-dimensional row from nn.Embedding(V, D, padding_idx=PAD), turning arbitrary dictionary IDs into dense geometry that attention can compare.",
+            "weight: [11, 16] → x_tokens: [2, 4, 16]",
+            "padding_idx=0 pins row 0 to zeros before positional encodings.",
+        ),
+        ArchFocus::Positional => (
+            "Section 3 · Active Stage",
+            "Sinusoidal Positional Encoding (⊕)",
+            "Self-attention is permutation-invariant on its own. Scaling embeddings by √D and adding fixed sin/cos waves injects exact token order before entering the first layer.",
+            "x = emb(ids) * √D + pe[:S] → [2, 4, 16]",
+            "Adding PE turns <pad> rows nonzero — downstream masks are still required.",
+        ),
+        ArchFocus::Attention => (
+            "Section 4 · Active Stage",
+            "Multi-Head, Masked & Cross-Attention",
+            "Every attention block computes softmax(Q · Kᵀ / √Dh + M) · V. Encoder self-attention uses a padding mask; decoder self-attention combines padding + causal masks to prevent future leakage.",
+            "Q, K, V: [B, H, S, Dh] · scores: [B, H, S, S]",
+            "Mask polarity matters: blocked keys get -inf before softmax.",
+        ),
+        ArchFocus::StacksAndHead => (
+            "Section 5 · Active Stage",
+            "N× Encoder–Decoder Stacks, Add & Norm, FFN & Head",
+            "Two encoder layers build contextual memory; two decoder layers attend causally to targets and cross-attend to memory. Residuals + LayerNorm stabilize depth, and Linear + Softmax project to V=11 logits.",
+            "2 layers · D=16 · H=4 · D_ff=32 · 11,115 params",
+            "CrossEntropyLoss takes raw Linear logits (not Softmax probabilities).",
+        ),
+        ArchFocus::CacheAndSearch => (
+            "Section 6 · Active Stage",
+            "Decoder KV Cache & Encoder Search Reuse",
+            "Autoregressive decoding caches past (K, V) inside Masked Multi-Head Attention instead of recomputing prefixes. Meanwhile, the standalone Encoder stack powers both Bi-Encoder retrieval and Cross-Encoder reranking.",
+            "KV cache: append (k_t, v_t) · Bi/Cross-Encoder",
+            "Same Encoder blocks — only pooling and input packing change.",
+        ),
+    };
+
+    rsx! {
+        aside { class: "nb-sheet tf-arch-sheet",
+            div { class: "tf-arch-grid",
+                div { class: "tf-arch-canvas",
+                    svg {
+                        class: "tf-arch-svg",
+                        view_box: "0 0 430 478",
+                        role: "img",
+                        "aria-label": "Transformer Encoder-Decoder Architecture highlighting {title}",
+                        defs {
+                            marker {
+                                id: "tf-arr",
+                                view_box: "0 0 8 8",
+                                ref_x: "6.5",
+                                ref_y: "4",
+                                marker_width: "5.5",
+                                marker_height: "5.5",
+                                orient: "auto",
+                                path { d: "M 0 1 L 7 4 L 0 7 z", fill: "#5a5866" }
+                            }
+                            marker {
+                                id: "tf-arr-hi",
+                                view_box: "0 0 8 8",
+                                ref_x: "6.5",
+                                ref_y: "4",
+                                marker_width: "5.5",
+                                marker_height: "5.5",
+                                orient: "auto",
+                                path { d: "M 0 1 L 7 4 L 0 7 z", fill: "#c25d40" }
+                            }
+                        }
+
+                        // ===== ENCODER OUTER FRAME (N×) =====
+                        g { opacity: op(hi_enc_box || hi_enc_attn || hi_ffn || hi_norm),
+                            rect {
+                                x: "52", y: "148", width: "136", height: "178", rx: "14",
+                                fill: "rgba(244, 240, 231, 0.72)",
+                                stroke: if hi_enc_box { "#3f7c66" } else { "#7e7c8a" },
+                                stroke_width: if hi_enc_box { "1.8" } else { "1.2" },
+                                stroke_dasharray: if hi_enc_box { "" } else { "4 3" }
+                            }
+                            text {
+                                x: "30", y: "242", text_anchor: "middle",
+                                font_size: "11.5", font_weight: "700", font_family: "var(--font-mono)",
+                                fill: if hi_enc_box { "#2b6350" } else { "#6e6c7a" },
+                                "N×"
+                            }
+                        }
+
+                        // ===== DECODER OUTER FRAME (N×) =====
+                        g { opacity: op(hi_dec_box || hi_dec_masked || hi_dec_cross || hi_ffn || hi_norm),
+                            rect {
+                                x: "234", y: "98", width: "144", height: "228", rx: "14",
+                                fill: "rgba(244, 240, 231, 0.72)",
+                                stroke: if hi_dec_box { "#3f7c66" } else { "#7e7c8a" },
+                                stroke_width: if hi_dec_box { "1.8" } else { "1.2" },
+                                stroke_dasharray: if hi_dec_box { "" } else { "4 3" }
+                            }
+                            text {
+                                x: "400", y: "216", text_anchor: "middle",
+                                font_size: "11.5", font_weight: "700", font_family: "var(--font-mono)",
+                                fill: if hi_dec_box { "#2b6350" } else { "#6e6c7a" },
+                                "N×"
+                            }
+                        }
+
+                        // ===== VERTICAL SPINE & RESIDUAL WIRES =====
+                        // Encoder bottom-to-top spine
+                        line { x1: "120", y1: "438", x2: "120", y2: "418", stroke: "#5a5866", stroke_width: "1.3", marker_end: "url(#tf-arr)", opacity: op(hi_inputs || hi_emb) }
+                        line { x1: "120", y1: "384", x2: "120", y2: "366", stroke: "#5a5866", stroke_width: "1.3", marker_end: "url(#tf-arr)", opacity: op(hi_emb || hi_pe) }
+                        line { x1: "120", y1: "346", x2: "120", y2: "308", stroke: "#5a5866", stroke_width: "1.3", marker_end: "url(#tf-arr)", opacity: op(hi_pe || hi_enc_attn) }
+                        // Encoder residual around MHA
+                        path { d: "M 120 320 L 66 320 L 66 254 L 74 254", fill: "none", stroke: "#7a7886", stroke_width: "1.1", opacity: op(hi_norm || hi_enc_attn) }
+                        line { x1: "120", y1: "272", x2: "120", y2: "264", stroke: "#5a5866", stroke_width: "1.2", opacity: op(hi_norm || hi_enc_attn) }
+                        line { x1: "120", y1: "242", x2: "120", y2: "226", stroke: "#5a5866", stroke_width: "1.3", marker_end: "url(#tf-arr)", opacity: op(hi_ffn || hi_norm) }
+                        // Encoder residual around FFN
+                        path { d: "M 120 234 L 66 234 L 66 172 L 74 172", fill: "none", stroke: "#7a7886", stroke_width: "1.1", opacity: op(hi_norm || hi_ffn) }
+                        line { x1: "120", y1: "194", x2: "120", y2: "184", stroke: "#5a5866", stroke_width: "1.2", opacity: op(hi_norm || hi_ffn) }
+
+                        // Encoder memory -> Decoder Cross-Attention bridge
+                        path {
+                            d: "M 120 160 L 120 134 L 210 134 L 210 236 L 264 236 L 264 226",
+                            fill: "none",
+                            stroke: if hi_dec_cross { "#c25d40" } else { "#5a5866" },
+                            stroke_width: if hi_dec_cross { "1.9" } else { "1.3" },
+                            marker_end: if hi_dec_cross { "url(#tf-arr-hi)" } else { "url(#tf-arr)" },
+                            opacity: op(hi_dec_cross || hi_enc_box)
+                        }
+                        path {
+                            d: "M 210 236 L 296 236 L 296 226",
+                            fill: "none",
+                            stroke: if hi_dec_cross { "#c25d40" } else { "#5a5866" },
+                            stroke_width: if hi_dec_cross { "1.9" } else { "1.3" },
+                            marker_end: if hi_dec_cross { "url(#tf-arr-hi)" } else { "url(#tf-arr)" },
+                            opacity: op(hi_dec_cross || hi_enc_box)
+                        }
+
+                        // Decoder bottom-to-top spine
+                        line { x1: "306", y1: "438", x2: "306", y2: "418", stroke: "#5a5866", stroke_width: "1.3", marker_end: "url(#tf-arr)", opacity: op(hi_inputs || hi_emb) }
+                        line { x1: "306", y1: "384", x2: "306", y2: "366", stroke: "#5a5866", stroke_width: "1.3", marker_end: "url(#tf-arr)", opacity: op(hi_emb || hi_pe) }
+                        line { x1: "306", y1: "346", x2: "306", y2: "312", stroke: "#5a5866", stroke_width: "1.3", marker_end: "url(#tf-arr)", opacity: op(hi_pe || hi_dec_masked) }
+                        // Decoder residual around Masked MHA
+                        path { d: "M 306 322 L 366 322 L 366 264 L 358 264", fill: "none", stroke: "#7a7886", stroke_width: "1.1", opacity: op(hi_norm || hi_dec_masked) }
+                        line { x1: "306", y1: "278", x2: "306", y2: "272", stroke: "#5a5866", stroke_width: "1.2", opacity: op(hi_norm || hi_dec_masked) }
+                        line { x1: "306", y1: "252", x2: "306", y2: "226", stroke: "#5a5866", stroke_width: "1.3", marker_end: "url(#tf-arr)", opacity: op(hi_dec_cross || hi_dec_masked) }
+                        // Decoder residual around Cross-Attn
+                        path { d: "M 306 244 L 366 244 L 366 184 L 358 184", fill: "none", stroke: "#7a7886", stroke_width: "1.1", opacity: op(hi_norm || hi_dec_cross) }
+                        line { x1: "306", y1: "194", x2: "306", y2: "190", stroke: "#5a5866", stroke_width: "1.2", opacity: op(hi_norm || hi_dec_cross) }
+                        line { x1: "306", y1: "172", x2: "306", y2: "160", stroke: "#5a5866", stroke_width: "1.3", marker_end: "url(#tf-arr)", opacity: op(hi_ffn || hi_norm) }
+                        // Decoder residual around FFN
+                        path { d: "M 306 166 L 366 166 L 366 116 L 358 116", fill: "none", stroke: "#7a7886", stroke_width: "1.1", opacity: op(hi_norm || hi_ffn) }
+                        line { x1: "306", y1: "130", x2: "306", y2: "124", stroke: "#5a5866", stroke_width: "1.2", opacity: op(hi_norm || hi_ffn) }
+                        // Decoder -> Linear -> Softmax -> Probs
+                        line { x1: "306", y1: "106", x2: "306", y2: "90", stroke: "#5a5866", stroke_width: "1.3", marker_end: "url(#tf-arr)", opacity: op(hi_head) }
+                        line { x1: "306", y1: "66", x2: "306", y2: "56", stroke: "#5a5866", stroke_width: "1.3", marker_end: "url(#tf-arr)", opacity: op(hi_head) }
+                        line { x1: "306", y1: "34", x2: "306", y2: "24", stroke: "#5a5866", stroke_width: "1.3", marker_end: "url(#tf-arr)", opacity: op(hi_head) }
+
+                        // ===== INPUTS & OUTPUTS (SHIFTED RIGHT) =====
+                        g { opacity: op(hi_inputs),
+                            rect {
+                                x: "72", y: "438", width: "96", height: "24", rx: "8",
+                                fill: if hi_inputs { "#f3e7e1" } else { "transparent" },
+                                stroke: if hi_inputs { "#d97c60" } else { "transparent" },
+                                stroke_width: "1.6"
+                            }
+                            text { x: "120", y: "454", text_anchor: "middle", font_size: "11.5", font_weight: "700", fill: "#32323d", "Inputs" }
+
+                            rect {
+                                x: "246", y: "438", width: "120", height: "34", rx: "8",
+                                fill: if hi_inputs { "#f3e7e1" } else { "transparent" },
+                                stroke: if hi_inputs { "#d97c60" } else { "transparent" },
+                                stroke_width: "1.6"
+                            }
+                            text { x: "306", y: "453", text_anchor: "middle", font_size: "11.5", font_weight: "700", fill: "#32323d", "Outputs" }
+                            text { x: "306", y: "466", text_anchor: "middle", font_size: "9.5", fill: "#5e5d6b", "(shifted right)" }
+                        }
+
+                        // ===== INPUT & OUTPUT EMBEDDINGS =====
+                        g { opacity: op(hi_emb),
+                            rect {
+                                x: "72", y: "384", width: "96", height: "32", rx: "8",
+                                fill: "#f2ded6", stroke: if hi_emb { "#c25d40" } else { "#b58d7f" }, stroke_width: sw(hi_emb)
+                            }
+                            text { x: "120", y: "398", text_anchor: "middle", font_size: "10.5", font_weight: "700", fill: "#32323d", "Input" }
+                            text { x: "120", y: "410", text_anchor: "middle", font_size: "10.5", font_weight: "600", fill: "#32323d", "Embedding" }
+
+                            rect {
+                                x: "258", y: "384", width: "96", height: "32", rx: "8",
+                                fill: "#f2ded6", stroke: if hi_emb { "#c25d40" } else { "#b58d7f" }, stroke_width: sw(hi_emb)
+                            }
+                            text { x: "306", y: "398", text_anchor: "middle", font_size: "10.5", font_weight: "700", fill: "#32323d", "Output" }
+                            text { x: "306", y: "410", text_anchor: "middle", font_size: "10.5", font_weight: "600", fill: "#32323d", "Embedding" }
+                        }
+
+                        // ===== POSITIONAL ENCODING (⊕ + SINE WAVE) =====
+                        g { opacity: op(hi_pe),
+                            // Left PE
+                            circle { cx: "120", cy: "356", r: "9", fill: "#faf8f3", stroke: if hi_pe { "#2b6350" } else { "#5a5866" }, stroke_width: sw(hi_pe) }
+                            text { x: "120", y: "360", text_anchor: "middle", font_size: "12", font_weight: "700", fill: "#32323d", "+" }
+                            line { x1: "93", y1: "356", x2: "111", y2: "356", stroke: if hi_pe { "#2b6350" } else { "#5a5866" }, stroke_width: "1.3" }
+                            circle { cx: "82", cy: "356", r: "11", fill: "#e1ede7", stroke: if hi_pe { "#2b6350" } else { "#6c9182" }, stroke_width: sw(hi_pe) }
+                            path { d: "M 75 356 Q 78.5 348 82 356 T 89 356", fill: "none", stroke: "#2b6350", stroke_width: "1.5" }
+                            text { x: "42", y: "353", text_anchor: "middle", font_size: "9.5", font_weight: "600", fill: "#4a4956", "Positional" }
+                            text { x: "42", y: "364", text_anchor: "middle", font_size: "9.5", font_weight: "600", fill: "#4a4956", "Encoding" }
+
+                            // Right PE
+                            circle { cx: "306", cy: "356", r: "9", fill: "#faf8f3", stroke: if hi_pe { "#2b6350" } else { "#5a5866" }, stroke_width: sw(hi_pe) }
+                            text { x: "306", y: "360", text_anchor: "middle", font_size: "12", font_weight: "700", fill: "#32323d", "+" }
+                            line { x1: "315", y1: "356", x2: "333", y2: "356", stroke: if hi_pe { "#2b6350" } else { "#5a5866" }, stroke_width: "1.3" }
+                            circle { cx: "344", cy: "356", r: "11", fill: "#e1ede7", stroke: if hi_pe { "#2b6350" } else { "#6c9182" }, stroke_width: sw(hi_pe) }
+                            path { d: "M 337 356 Q 340.5 348 344 356 T 351 356", fill: "none", stroke: "#2b6350", stroke_width: "1.5" }
+                            text { x: "388", y: "353", text_anchor: "middle", font_size: "9.5", font_weight: "600", fill: "#4a4956", "Positional" }
+                            text { x: "388", y: "364", text_anchor: "middle", font_size: "9.5", font_weight: "600", fill: "#4a4956", "Encoding" }
+                        }
+
+                        // ===== ENCODER BLOCKS =====
+                        // Encoder Multi-Head Attention
+                        g { opacity: op(hi_enc_attn),
+                            rect {
+                                x: "74", y: "272", width: "92", height: "34", rx: "8",
+                                fill: "#f7ddc8", stroke: if hi_enc_attn { "#c25d40" } else { "#c29b7c" }, stroke_width: sw(hi_enc_attn)
+                            }
+                            text { x: "120", y: "287", text_anchor: "middle", font_size: "10", font_weight: "700", fill: "#32323d", "Multi-Head" }
+                            text { x: "120", y: "299", text_anchor: "middle", font_size: "10", font_weight: "600", fill: "#32323d", "Attention" }
+                        }
+                        // Encoder Add & Norm 1
+                        g { opacity: op(hi_norm),
+                            rect {
+                                x: "74", y: "244", width: "92", height: "20", rx: "6",
+                                fill: "#f5eccd", stroke: if hi_norm { "#a88228" } else { "#bfa96b" }, stroke_width: sw(hi_norm)
+                            }
+                            text { x: "120", y: "257", text_anchor: "middle", font_size: "9.5", font_weight: "700", fill: "#32323d", "Add & Norm" }
+                        }
+                        // Encoder Feed Forward
+                        g { opacity: op(hi_ffn),
+                            rect {
+                                x: "74", y: "194", width: "92", height: "30", rx: "8",
+                                fill: "#dce8f2", stroke: if hi_ffn { "#3d6b8e" } else { "#8aa5bc" }, stroke_width: sw(hi_ffn)
+                            }
+                            text { x: "120", y: "207", text_anchor: "middle", font_size: "10", font_weight: "700", fill: "#32323d", "Feed" }
+                            text { x: "120", y: "218", text_anchor: "middle", font_size: "10", font_weight: "600", fill: "#32323d", "Forward" }
+                        }
+                        // Encoder Add & Norm 2
+                        g { opacity: op(hi_norm),
+                            rect {
+                                x: "74", y: "162", width: "92", height: "20", rx: "6",
+                                fill: "#f5eccd", stroke: if hi_norm { "#a88228" } else { "#bfa96b" }, stroke_width: sw(hi_norm)
+                            }
+                            text { x: "120", y: "175", text_anchor: "middle", font_size: "9.5", font_weight: "700", fill: "#32323d", "Add & Norm" }
+                        }
+
+                        // ===== DECODER BLOCKS =====
+                        // Decoder Masked Multi-Head Attention
+                        g { opacity: op(hi_dec_masked),
+                            rect {
+                                x: "254", y: "278", width: "104", height: "34", rx: "8",
+                                fill: "#f7ddc8", stroke: if hi_dec_masked { "#c25d40" } else { "#c29b7c" }, stroke_width: sw(hi_dec_masked)
+                            }
+                            text { x: "306", y: "291", text_anchor: "middle", font_size: "9.5", font_weight: "700", fill: "#32323d", "Masked Multi-Head" }
+                            text { x: "306", y: "303", text_anchor: "middle", font_size: "9.5", font_weight: "600", fill: "#32323d", "Attention" }
+                        }
+                        // Decoder Add & Norm 1
+                        g { opacity: op(hi_norm),
+                            rect {
+                                x: "254", y: "252", width: "104", height: "19", rx: "6",
+                                fill: "#f5eccd", stroke: if hi_norm { "#a88228" } else { "#bfa96b" }, stroke_width: sw(hi_norm)
+                            }
+                            text { x: "306", y: "265", text_anchor: "middle", font_size: "9.5", font_weight: "700", fill: "#32323d", "Add & Norm" }
+                        }
+                        // Decoder Cross-Attention
+                        g { opacity: op(hi_dec_cross),
+                            rect {
+                                x: "254", y: "196", width: "104", height: "30", rx: "8",
+                                fill: "#f7ddc8", stroke: if hi_dec_cross { "#c25d40" } else { "#c29b7c" }, stroke_width: sw(hi_dec_cross)
+                            }
+                            text { x: "306", y: "209", text_anchor: "middle", font_size: "9.5", font_weight: "700", fill: "#32323d", "Multi-Head" }
+                            text { x: "306", y: "220", text_anchor: "middle", font_size: "9.5", font_weight: "600", fill: "#32323d", "Attention" }
+                        }
+                        // Decoder Add & Norm 2
+                        g { opacity: op(hi_norm),
+                            rect {
+                                x: "254", y: "172", width: "104", height: "19", rx: "6",
+                                fill: "#f5eccd", stroke: if hi_norm { "#a88228" } else { "#bfa96b" }, stroke_width: sw(hi_norm)
+                            }
+                            text { x: "306", y: "185", text_anchor: "middle", font_size: "9.5", font_weight: "700", fill: "#32323d", "Add & Norm" }
+                        }
+                        // Decoder Feed Forward
+                        g { opacity: op(hi_ffn),
+                            rect {
+                                x: "254", y: "130", width: "104", height: "28", rx: "8",
+                                fill: "#dce8f2", stroke: if hi_ffn { "#3d6b8e" } else { "#8aa5bc" }, stroke_width: sw(hi_ffn)
+                            }
+                            text { x: "306", y: "143", text_anchor: "middle", font_size: "9.5", font_weight: "700", fill: "#32323d", "Feed" }
+                            text { x: "306", y: "153", text_anchor: "middle", font_size: "9.5", font_weight: "600", fill: "#32323d", "Forward" }
+                        }
+                        // Decoder Add & Norm 3
+                        g { opacity: op(hi_norm),
+                            rect {
+                                x: "254", y: "106", width: "104", height: "19", rx: "6",
+                                fill: "#f5eccd", stroke: if hi_norm { "#a88228" } else { "#bfa96b" }, stroke_width: sw(hi_norm)
+                            }
+                            text { x: "306", y: "119", text_anchor: "middle", font_size: "9.5", font_weight: "700", fill: "#32323d", "Add & Norm" }
+                        }
+
+                        // ===== LINEAR + SOFTMAX + OUTPUT PROBABILITIES =====
+                        g { opacity: op(hi_head),
+                            rect {
+                                x: "262", y: "66", width: "88", height: "22", rx: "6",
+                                fill: "#e6e0f0", stroke: if hi_head { "#6b5c8c" } else { "#9a8fb2" }, stroke_width: sw(hi_head)
+                            }
+                            text { x: "306", y: "80", text_anchor: "middle", font_size: "10", font_weight: "700", fill: "#32323d", "Linear" }
+
+                            rect {
+                                x: "262", y: "34", width: "88", height: "22", rx: "6",
+                                fill: "#dcebe3", stroke: if hi_head { "#2b6350" } else { "#7fa392" }, stroke_width: sw(hi_head)
+                            }
+                            text { x: "306", y: "48", text_anchor: "middle", font_size: "10", font_weight: "700", fill: "#2b6350", "Softmax" }
+
+                            text { x: "306", y: "14", text_anchor: "middle", font_size: "10.5", font_weight: "700", fill: "#32323d", "Output Probabilities" }
+                        }
+                    }
+                }
+
+                div { class: "tf-arch-panel",
+                    span { class: "tf-arch-kicker", "{kicker}" }
+                    h3 { class: "tf-arch-title", "{title}" }
+                    p { class: "tf-arch-desc", "{summary}" }
+                    div { class: "tf-arch-chip", "{shape_chip}" }
+                    p { class: "tf-arch-note", "{note}" }
+                }
             }
         }
     }
@@ -2362,24 +2722,22 @@ fn OnnxPoolNotebookSketch() -> Element {
     }
 }
 
-/// Inline prose segments parsed from lightweight markdown (`code` and `[label](url)`).
+/// Inline prose segments parsed from lightweight markdown (`code`, `**bold**`, `*italic*`, and `[label](url)`).
 enum InlineSeg<'a> {
     Text(&'a str),
     Code(&'a str),
+    Bold(&'a str),
+    Italic(&'a str),
     Link(&'a str, &'a str),
 }
 
 fn parse_inline(mut input: &str) -> Vec<InlineSeg<'_>> {
     let mut out = Vec::new();
     while !input.is_empty() {
-        let next_tick = input.find('`');
-        let next_brack = input.find('[');
-
-        let next_pos = match (next_tick, next_brack) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (Some(a), None) | (None, Some(a)) => Some(a),
-            (None, None) => None,
-        };
+        let next_pos = [input.find('`'), input.find('['), input.find('*')]
+            .into_iter()
+            .flatten()
+            .min();
 
         let Some(pos) = next_pos else {
             out.push(InlineSeg::Text(input));
@@ -2398,6 +2756,32 @@ fn parse_inline(mut input: &str) -> Vec<InlineSeg<'_>> {
                 continue;
             }
             out.push(InlineSeg::Text("`"));
+            input = &input[1..];
+        } else if input.starts_with("**") {
+            if let Some(end) = input[2..].find("**") {
+                if end > 0 {
+                    out.push(InlineSeg::Bold(&input[2..2 + end]));
+                    input = &input[4 + end..];
+                    continue;
+                }
+            }
+            out.push(InlineSeg::Text("**"));
+            input = &input[2..];
+        } else if input.starts_with('*') {
+            let rest = &input[1..];
+            let starts_non_ws = rest.chars().next().is_some_and(|c| !c.is_whitespace());
+            if starts_non_ws {
+                if let Some(end) = rest.find('*') {
+                    let inner = &rest[..end];
+                    let ends_non_ws = inner.chars().last().is_some_and(|c| !c.is_whitespace());
+                    if end > 0 && ends_non_ws {
+                        out.push(InlineSeg::Italic(inner));
+                        input = &rest[end + 1..];
+                        continue;
+                    }
+                }
+            }
+            out.push(InlineSeg::Text("*"));
             input = &input[1..];
         } else if input.starts_with('[') {
             if let Some(close_brack) = input[1..].find("](") {
@@ -2429,6 +2813,12 @@ fn InlineProse(text: &'static str) -> Element {
                 InlineSeg::Code(c) => rsx! {
                     code { key: "ic-{i}", class: "inline-code", "{c}" }
                 },
+                InlineSeg::Bold(b) => rsx! {
+                    strong { key: "ib-{i}", class: "inline-bold", "{b}" }
+                },
+                InlineSeg::Italic(em_txt) => rsx! {
+                    em { key: "ie-{i}", "{em_txt}" }
+                },
                 InlineSeg::Link(label, url) => rsx! {
                     a {
                         key: "il-{i}",
@@ -2458,10 +2848,176 @@ fn js_escape_string(s: &str) -> String {
     out
 }
 
-/// Tactile shellsession / Rust / TOML code window with one-click copy.
+/// Lightweight zero-dependency Python syntax highlighter for WASM code blocks.
+fn highlight_python(code: &str) -> Vec<(Option<&'static str>, String)> {
+    const KEYWORDS: &[&str] = &[
+        "import", "from", "as", "def", "class", "return", "for", "in", "if", "elif", "else",
+        "with", "assert", "raise", "not", "and", "or", "is", "None", "True", "False", "super",
+        "self", "break", "continue", "pass", "while", "lambda", "yield", "try", "except",
+        "finally",
+    ];
+    const BUILTINS: &[&str] = &[
+        "range", "len", "max", "min", "sum", "map", "enumerate", "zip", "print", "round", "tuple",
+        "float", "int", "list", "dict", "set", "bool", "str", "abs", "torch", "nn", "F", "math",
+    ];
+
+    let chars: Vec<char> = code.chars().collect();
+    let n = chars.len();
+    let mut i = 0usize;
+    let mut tokens: Vec<(Option<&'static str>, String)> = Vec::new();
+    let mut expect_def_name = false;
+
+    let push_tok = |tokens: &mut Vec<(Option<&'static str>, String)>,
+                    cls: Option<&'static str>,
+                    text: String| {
+        if cls.is_none() {
+            if let Some((None, last)) = tokens.last_mut() {
+                last.push_str(&text);
+                return;
+            }
+        }
+        tokens.push((cls, text));
+    };
+
+    while i < n {
+        let ch = chars[i];
+
+        // Line comment
+        if ch == '#' {
+            let start = i;
+            while i < n && chars[i] != '\n' {
+                i += 1;
+            }
+            push_tok(&mut tokens, Some("tok-cmt"), chars[start..i].iter().collect());
+            continue;
+        }
+
+        // String literal (including f/r/b prefix)
+        let is_prefixed_str = matches!(ch, 'f' | 'r' | 'b' | 'F' | 'R' | 'B')
+            && i + 1 < n
+            && matches!(chars[i + 1], '"' | '\'');
+        if ch == '"' || ch == '\'' || is_prefixed_str {
+            let start = i;
+            if is_prefixed_str {
+                i += 1;
+            }
+            let quote = chars[i];
+            let is_triple = i + 2 < n && chars[i + 1] == quote && chars[i + 2] == quote;
+            i += if is_triple { 3 } else { 1 };
+            while i < n {
+                if is_triple {
+                    if i + 2 < n && chars[i] == quote && chars[i + 1] == quote && chars[i + 2] == quote
+                    {
+                        i += 3;
+                        break;
+                    }
+                    i += 1;
+                } else {
+                    if chars[i] == '\\' && i + 1 < n {
+                        i += 2;
+                        continue;
+                    }
+                    if chars[i] == quote {
+                        i += 1;
+                        break;
+                    }
+                    if chars[i] == '\n' {
+                        break;
+                    }
+                    i += 1;
+                }
+            }
+            push_tok(&mut tokens, Some("tok-str"), chars[start..i].iter().collect());
+            expect_def_name = false;
+            continue;
+        }
+
+        // Decorator (@torch.no_grad, etc.)
+        if ch == '@' && i + 1 < n && (chars[i + 1].is_ascii_alphabetic() || chars[i + 1] == '_') {
+            let start = i;
+            i += 1;
+            while i < n && (chars[i].is_ascii_alphanumeric() || chars[i] == '_' || chars[i] == '.')
+            {
+                i += 1;
+            }
+            push_tok(&mut tokens, Some("tok-dec"), chars[start..i].iter().collect());
+            expect_def_name = false;
+            continue;
+        }
+
+        // Numeric literal (int, float, scientific like 1e-5 or 1e9)
+        if ch.is_ascii_digit() {
+            let start = i;
+            while i < n && (chars[i].is_ascii_digit() || chars[i] == '_') {
+                i += 1;
+            }
+            if i < n && chars[i] == '.' && i + 1 < n && chars[i + 1].is_ascii_digit() {
+                i += 1;
+                while i < n && (chars[i].is_ascii_digit() || chars[i] == '_') {
+                    i += 1;
+                }
+            }
+            if i < n && (chars[i] == 'e' || chars[i] == 'E') {
+                let mut j = i + 1;
+                if j < n && (chars[j] == '+' || chars[j] == '-') {
+                    j += 1;
+                }
+                if j < n && chars[j].is_ascii_digit() {
+                    i = j;
+                    while i < n && chars[i].is_ascii_digit() {
+                        i += 1;
+                    }
+                }
+            }
+            push_tok(&mut tokens, Some("tok-num"), chars[start..i].iter().collect());
+            expect_def_name = false;
+            continue;
+        }
+
+        // Identifiers, keywords, builtins, function names
+        if ch.is_ascii_alphabetic() || ch == '_' {
+            let start = i;
+            while i < n && (chars[i].is_ascii_alphanumeric() || chars[i] == '_') {
+                i += 1;
+            }
+            let ident: String = chars[start..i].iter().collect();
+            let next_is_call = i < n && chars[i] == '(';
+
+            let cls = if expect_def_name {
+                expect_def_name = false;
+                Some("tok-fn")
+            } else if KEYWORDS.contains(&ident.as_str()) {
+                if ident == "def" || ident == "class" {
+                    expect_def_name = true;
+                }
+                Some("tok-kw")
+            } else if BUILTINS.contains(&ident.as_str()) {
+                Some("tok-bi")
+            } else if next_is_call {
+                Some("tok-fn")
+            } else {
+                None
+            };
+            push_tok(&mut tokens, cls, ident);
+            continue;
+        }
+
+        // Everything else (whitespace, punctuation, operators)
+        if !ch.is_whitespace() {
+            expect_def_name = false;
+        }
+        push_tok(&mut tokens, None, ch.to_string());
+        i += 1;
+    }
+
+    tokens
+}
+
+/// Tactile shellsession / Rust / Python / TOML code window with one-click copy.
 #[component]
 fn CodeWindow(lang: &'static str, code: &'static str) -> Element {
     let mut copied = use_signal(|| false);
+    let highlighted = (lang == "python").then(|| highlight_python(code));
 
     rsx! {
         div { class: "code-win",
@@ -2516,7 +3072,172 @@ fn CodeWindow(lang: &'static str, code: &'static str) -> Element {
                 }
             }
             pre { class: "code-win-pre",
-                code { "{code}" }
+                code {
+                    if let Some(tokens) = highlighted {
+                        for (ti, (cls, text)) in tokens.into_iter().enumerate() {
+                            if let Some(c) = cls {
+                                span { key: "tk-{ti}", class: "{c}", "{text}" }
+                            } else {
+                                span { key: "tk-{ti}", "{text}" }
+                            }
+                        }
+                    } else {
+                        "{code}"
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Lil'Log-style BibTeX citation block rendered in the site's warm-ivory code window style.
+#[component]
+fn ArticleCitation(title: &'static str, date: &'static str, slug: &'static str) -> Element {
+    let mut copied = use_signal(|| false);
+
+    let mut date_parts = date.split_whitespace();
+    let month = date_parts.next().unwrap_or("");
+    let year = date_parts.next().unwrap_or("2026");
+
+    let key_suffix: String = slug
+        .split('-')
+        .take(2)
+        .map(|s| s.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>())
+        .collect();
+    let cite_key = format!("mathew{year}{key_suffix}");
+    let url = format!("https://aaronjoseph.github.io/aaronjoseph/?blog={slug}");
+
+    let bibtex = format!(
+        "@article{{{cite_key},\n  title   = \"{title}\",\n  author  = \"Mathew, Aaron Joseph\",\n  journal = \"aaronjoseph.github.io/aaronjoseph\",\n  year    = \"{year}\",\n  month   = \"{month}\",\n  url     = \"{url}\"\n}}"
+    );
+    let bibtex_for_copy = bibtex.clone();
+
+    rsx! {
+        section { class: "article-cite", aria_label: "Citation",
+            div { class: "article-cite-label", "Cited as:" }
+            div { class: "code-win article-cite-win",
+                div { class: "code-win-head",
+                    span { class: "code-win-lang", "bibtex" }
+                    button {
+                        class: if copied() { "code-win-copy is-copied" } else { "code-win-copy" },
+                        r#type: "button",
+                        title: "Copy BibTeX citation",
+                        aria_label: "Copy BibTeX citation",
+                        onclick: move |_| {
+                            let escaped = js_escape_string(&bibtex_for_copy);
+                            let js = format!(
+                                "navigator.clipboard && navigator.clipboard.writeText('{escaped}').catch(() => {{}});"
+                            );
+                            document::eval(&js);
+                            copied.set(true);
+                            spawn(async move {
+                                let mut t = document::eval("setTimeout(() => dioxus.send(true), 1600);");
+                                let _ = t.recv::<bool>().await;
+                                copied.set(false);
+                            });
+                        },
+                        if copied() {
+                            svg {
+                                width: "14",
+                                height: "14",
+                                view_box: "0 0 24 24",
+                                fill: "none",
+                                stroke: "currentColor",
+                                stroke_width: "2.4",
+                                stroke_linecap: "round",
+                                stroke_linejoin: "round",
+                                "aria-hidden": "true",
+                                path { d: "M20 6 L9 17 L4 12" }
+                            }
+                        } else {
+                            svg {
+                                width: "14",
+                                height: "14",
+                                view_box: "0 0 24 24",
+                                fill: "none",
+                                stroke: "currentColor",
+                                stroke_width: "2",
+                                stroke_linecap: "round",
+                                stroke_linejoin: "round",
+                                "aria-hidden": "true",
+                                rect { x: "9", y: "9", width: "11", height: "11", rx: "2" }
+                                path { d: "M5 15 H4 a2 2 0 0 1 -2 -2 V4 a2 2 0 0 1 2 -2 h9 a2 2 0 0 1 2 2 v1" }
+                            }
+                        }
+                    }
+                }
+                pre { class: "code-win-pre",
+                    code {
+                        span { class: "tok-kw", "@article" }
+                        "{{"
+                        span { class: "tok-fn", "{cite_key}" }
+                        ",\n  "
+                        span { class: "tok-bi", "title" }
+                        "   = "
+                        span { class: "tok-str", "\"{title}\"" }
+                        ",\n  "
+                        span { class: "tok-bi", "author" }
+                        "  = "
+                        span { class: "tok-str", "\"Mathew, Aaron Joseph\"" }
+                        ",\n  "
+                        span { class: "tok-bi", "journal" }
+                        " = "
+                        span { class: "tok-str", "\"aaronjoseph.github.io/aaronjoseph\"" }
+                        ",\n  "
+                        span { class: "tok-bi", "year" }
+                        "    = "
+                        span { class: "tok-str", "\"{year}\"" }
+                        ",\n  "
+                        span { class: "tok-bi", "month" }
+                        "   = "
+                        span { class: "tok-str", "\"{month}\"" }
+                        ",\n  "
+                        span { class: "tok-bi", "url" }
+                        "     = "
+                        span { class: "tok-str", "\"{url}\"" }
+                        "\n}}"
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Clean numbered References list rendered below "Cited as:" at the bottom of an article.
+#[component]
+fn ArticleReferences(references: &'static [ArticleReference]) -> Element {
+    if references.is_empty() {
+        return rsx! {};
+    }
+
+    rsx! {
+        section { class: "article-refs", aria_label: "References",
+            div { class: "article-cite-label", "References" }
+            ol { class: "article-refs-list",
+                for (i, item) in references.iter().enumerate() {
+                    li { key: "ref-{i}", class: "article-refs-item",
+                        span { class: "article-refs-num", "[{i + 1}]" }
+                        span { class: "article-refs-body",
+                            strong {
+                                {
+                                    if item.label.ends_with('.') {
+                                        format!("{} ", item.label)
+                                    } else {
+                                        format!("{}. ", item.label)
+                                    }
+                                }
+                            }
+                            "{item.detail} — "
+                            a {
+                                class: "article-ref-link",
+                                href: "{item.url}",
+                                target: "_blank",
+                                rel: "noopener noreferrer",
+                                "{item.url}"
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -2558,6 +3279,27 @@ fn ArticleReader(
     }
 
     let total_sections = sections.len();
+
+    // Update document.title, meta description, and canonical link for SEO & browser tabs
+    {
+        let doc_title = js_escape_string(&format!("{} — Aaron Joseph Mathew", post.title));
+        let doc_desc = js_escape_string(post.subtitle);
+        let doc_canonical = format!(
+            "https://aaronjoseph.github.io/aaronjoseph/?blog={}",
+            post.slug
+        );
+        use_effect(move || {
+            let js = format!(
+                "document.title = '{doc_title}'; \
+                 const md = document.querySelector('meta[name=\"description\"]'); \
+                 if (md) md.setAttribute('content', '{doc_desc}'); \
+                 let lc = document.querySelector('link[rel=\"canonical\"]'); \
+                 if (!lc) {{ lc = document.createElement('link'); lc.setAttribute('rel', 'canonical'); document.head.appendChild(lc); }} \
+                 lc.setAttribute('href', '{doc_canonical}');"
+            );
+            document::eval(&js);
+        });
+    }
 
     use_effect(move || {
         spawn(async move {
@@ -2646,7 +3388,11 @@ fn ArticleReader(
                     r#type: "button",
                     onclick: move |_| {
                         document::eval(
-                            "if (window.__ajmArticleScrollHandler) { window.removeEventListener('scroll', window.__ajmArticleScrollHandler); } window.scrollTo({ top: 0, behavior: 'instant' });",
+                            "if (window.__ajmArticleScrollHandler) { window.removeEventListener('scroll', window.__ajmArticleScrollHandler); } \
+                             document.title = 'Aaron Joseph Mathew — Senior AI & Search Systems Engineer'; \
+                             const lc = document.querySelector('link[rel=\"canonical\"]'); \
+                             if (lc) lc.setAttribute('href', 'https://aaronjoseph.github.io/aaronjoseph/'); \
+                             window.scrollTo({ top: 0, behavior: 'instant' });",
                         );
                         on_back.call(());
                     },
@@ -2793,6 +3539,11 @@ fn ArticleReader(
                                     TransformerFlowSketch {}
                                 }
                             },
+                            ArticleBlock::TransformerArchDiagram(focus) => rsx! {
+                                div { key: "ta-{idx}", class: "article-nb-wrap",
+                                    TransformerArchDiagram { focus: *focus }
+                                }
+                            },
                             ArticleBlock::Bullets(items) => rsx! {
                                 div { key: "b-{idx}", class: "article-point-grid",
                                     for (pi, (label, body)) in items.iter().enumerate() {
@@ -2830,8 +3581,66 @@ fn ArticleReader(
                                     }
                                 }
                             },
+                            ArticleBlock::NotebookChecklist {
+                                stamp,
+                                lead,
+                                items,
+                                footer_note,
+                                link,
+                            } => rsx! {
+                                div { key: "nc-{idx}", class: "article-nb-wrap",
+                                    aside { class: "nb-yellow-pad",
+                                        if !stamp.is_empty() {
+                                            div { class: "nb-yellow-head",
+                                                span { class: "nb-yellow-stamp", "{stamp}" }
+                                            }
+                                        }
+                                        p { class: "nb-yellow-lead",
+                                            InlineProse { text: *lead }
+                                        }
+                                        ul { class: "nb-yellow-list",
+                                            for (bi, item) in items.iter().enumerate() {
+                                                li { key: "nci-{bi}", class: "nb-yellow-item",
+                                                    span { class: "nb-yellow-bullet", "•" }
+                                                    span { class: "nb-yellow-text",
+                                                        InlineProse { text: *item }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        if !footer_note.is_empty() || link.is_some() {
+                                            div { class: "nb-yellow-foot",
+                                                if !footer_note.is_empty() {
+                                                    p { class: "nb-yellow-note",
+                                                        InlineProse { text: *footer_note }
+                                                    }
+                                                }
+                                                if let Some((label, href)) = link {
+                                                    a {
+                                                        class: "nb-yellow-link",
+                                                        href: "{href}",
+                                                        target: "_blank",
+                                                        rel: "noopener noreferrer",
+                                                        "{label} ↗"
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            },
                         }
                     }
+                }
+
+                ArticleCitation {
+                    title: post.title,
+                    date: post.date,
+                    slug: post.slug,
+                }
+
+                ArticleReferences {
+                    references: post.references,
                 }
 
                 // Minimal Footer: Back to Top + Newer/Older Essay Navigation (no repeated tags)
@@ -3097,12 +3906,10 @@ pub fn BlogView(
                                             },
                                             div { class: "blog-tl-date", "{post.date}" }
                                             div { class: "blog-tl-body",
-                                                div { class: "blog-tl-topic", "{post.topic} · {post.read_time}" }
                                                 h2 { class: "blog-tl-title",
                                                     RichTitle { title: post.title }
                                                 }
-                                                p { class: "blog-tl-sub", "{post.subtitle}" }
-                                                span { class: "blog-read-cue", "Read essay →" }
+                                                div { class: "blog-tl-topic", "{post.topic} · {post.read_time}" }
                                             }
                                         }
                                     }

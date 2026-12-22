@@ -53,6 +53,7 @@ This repository serves two roles:
 - **Strict confidentiality boundary:** Never include Best Buy, AskBlue, AML, internal IPs/env names/buckets/keys, or exact internal P50/P95/TTFT/cost-per-turn dollar/cent figures inside blog posts. Discuss architectural patterns, reasoning, and relative improvements only.
 - **Add live animated SVG visuals where motion clarifies the concept:** Prefer handcrafted PlanetScale-style inline SVG + `requestAnimationFrame` + `getPointAtLength()` diagrams (with `IntersectionObserver` pause-offscreen, `prefers-reduced-motion` guard, and a **Pause / Play** button) for architecture flows, concurrency pools, caching lanes, and request/memory races. Keep purely language/type-system posts clean without forcing animations where they don't add intuition.
 - **Visual layout consistency:** Both the Blog landing index and the central article lane share a wide `980px` reading column, with Left (`Recent Posts`) and Right (`Reading Guide`) rails pushed outward on wide viewports for generous breathing room and seamless index-to-article transitions.
+- **Notebook & Interactive Lab Default Surface (`.nb-sheet` / `.nb-yellow-pad`):** Always use the consistent **Warm Cream Ruled Notebook Paper** style (`background-color: #faf7ef`, subtle slate-blue horizontal rules `rgba(130, 155, 168, 0.16)`, coral vertical margin rule `rgba(240, 139, 109, 0.36)`, `1px solid rgba(44, 42, 53, 0.12)` border, `18px` radius, `var(--shadow-sm)`) across interactive labs, architecture notebooks, and roadmap/checklist cards. For handwritten roadmap cards (`ArticleBlock::NotebookChecklist`), use **Patrick Hand** locked to a `32px` baseline rule grid (`background-position: 0 0, 0 13px`) so every line sits cleanly right above its rule, with terracotta inline-code tokens (`#a84225`) and eucalyptus sage footer notes (`#2b6350`).
 
 ---
 
@@ -67,7 +68,7 @@ This repository serves two roles:
   - Base Oat Linen: `#f2eee6` · Warm Pebble: `#e7e0d3` · Floating Warm Ivory: `#faf8f3`
   - Dusty Blush: `#e8cdc2` · Warm Terracotta Peach CTA: `#d97c60` · Misty Lavender: `#7b7296`
   - Eucalyptus Sage: `#3f7c66` · Warm Slate Charcoal Ink: `#32323d`
-- **Typography:** `Plus Jakarta Sans` (friendly rounded-geometric headings), `Nunito Sans` (soft, zero-fatigue humanist body copy), `Lora` (gentle bookish serif for long-form blog reading), `JetBrains Mono` (friendly rounded monospace for timestamps, metrics, chips).
+- **Typography:** `Plus Jakarta Sans` (friendly rounded-geometric headings), `Nunito Sans` (soft, zero-fatigue humanist portfolio copy), `Inter` (clean technical reading font for blog prose), `Patrick Hand` (handwritten notebook roadmap cards), `Lora` (gentle serif for captions & accents), `JetBrains Mono` (friendly rounded monospace for timestamps, metrics, code, chips).
 - **Mobile Polish:** Full-width spacious buttons on mobile (`min-height: 46px`), horizontal swipeable filter pills, full-width segmented mode switches, and an uncrowded mobile navbar.
 - **Print Support:** `assets/main.css` includes `@media print` rules so clicking **Print / Save PDF** in the Résumé view strips the navbar/toolbar and renders a clean white ATS-friendly or styled document.
 

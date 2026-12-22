@@ -102,6 +102,23 @@ pub struct Certification {
 }
 
 #[allow(dead_code)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ArchFocus {
+    Inputs,
+    Embeddings,
+    Positional,
+    Attention,
+    StacksAndHead,
+    CacheAndSearch,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct ArticleReference {
+    pub label: &'static str,
+    pub detail: &'static str,
+    pub url: &'static str,
+}
+
 pub enum ArticleBlock {
     Heading(&'static str),
     Paragraph(&'static str),
@@ -118,6 +135,14 @@ pub enum ArticleBlock {
     MemoryLayoutRaceSketch,
     TokenEmbeddingLab,
     TransformerFlowSketch,
+    TransformerArchDiagram(ArchFocus),
+    NotebookChecklist {
+        stamp: &'static str,
+        lead: &'static str,
+        items: &'static [&'static str],
+        footer_note: &'static str,
+        link: Option<(&'static str, &'static str)>,
+    },
     Bullets(&'static [(&'static str, &'static str)]),
     FieldNotes {
         stamp: &'static str,
@@ -137,6 +162,7 @@ pub struct BlogPost {
     pub subtitle: &'static str,
     pub tags: &'static [&'static str],
     pub blocks: &'static [ArticleBlock],
+    pub references: &'static [ArticleReference],
 }
 
 pub const EMAIL: &str = "aaronjosephmathew@gmail.com";
@@ -855,78 +881,48 @@ BlogPost {
     date: "Dec 2026",
     year: "2026",
     topic: "Search & ML Foundations",
-    read_time: "12 min read",
+    read_time: "14 min read",
     title: "Learning Transformers from Scratch",
-    subtitle: "Walking through tokenization, dense embeddings, sinusoidal positions, masked multi-head attention, and silent-bug checks on a tiny 11-token vocabulary — in both PyTorch and Rust (Candle).",
+    subtitle: "A copy-pasteable PyTorch worksheet building a tiny encoder–decoder Transformer on \"red running shoes\" and \"blue boots\" — from token IDs and embeddings to masked attention, training, and neural search.",
     tags: &[
         "Transformers",
         "Attention",
         "Embeddings",
         "PyTorch",
-        "Rust",
-        "Candle",
         "Search",
     ],
     blocks: &[
         ArticleBlock::Paragraph(
-            "Every time I read a high-level Transformer diagram, the boxes look deceptively simple: embed, attend, normalize, repeat. Yet the moment you try to build one without hiding behind `nn.Transformer`, you run straight into the real questions that diagrams gloss over: why can't we feed token IDs directly into a linear layer? Why does `<pad>` still need a mask even when its embedding is all zeros? And why can a model reach suspiciously low training loss while silently leaking future tokens?",
+            "We are going to build a small Transformer from scratch in plain PyTorch — no `nn.Transformer` black box, no pretrained weights, and no GPU needed. Every code block below has a Copy button and runs top-to-bottom in a single notebook on a tiny 11-word vocabulary (`red running shoes` and `blue boots`, `11,115` parameters).",
         ),
-        ArticleBlock::Paragraph(
-            "To make every tensor axis and design trade-off click, I built a tiny 2-layer encoder–decoder Transformer from scratch on a toy 11-word vocabulary (`red running shoes` and `blue boots`, width `D = 16`, `H = 4` heads, `11,115` trainable parameters) — first in PyTorch, and then again in Rust with `candle-core` and `candle-nn`. No pretrained checkpoint, no GPU, and no hidden magic: just inspectable matrices, hand-verifiable numbers, and behavioral checks that catch silent bugs.",
-        ),
-        ArticleBlock::FieldNotes {
-            stamp: "Tiny Transformer Blueprint · 11,115 Params",
-            comparisons: &[
-                NotebookComparison {
-                    label: "Tokenization & Padding",
-                    before: "Variable-length strings",
-                    after: "Rectangular [B, S] IDs + valid mask",
-                    delta: "<eos> supervised · <pad> masked",
-                    tone: MetricTone::Default,
-                },
-                NotebookComparison {
-                    label: "Token Representation",
-                    before: "Raw IDs or sparse one-hot vectors",
-                    after: "Trainable [V, D] embedding table",
-                    delta: "O(D) lookup + semantic geometry",
-                    tone: MetricTone::Signal,
-                },
-                NotebookComparison {
-                    label: "Attention vs. FFN",
-                    before: "Single static vector per token",
-                    after: "MHA mixes tokens · FFN mixes features",
-                    delta: "O(1) path length · O(n²D) scores",
-                    tone: MetricTone::Accent,
-                },
-                NotebookComparison {
-                    label: "PyTorch vs. Rust (Candle)",
-                    before: "padding_idx & ignore_index built in",
-                    after: "Explicit masks + no_bwd guardrails",
-                    delta: "Zero silent autograd drops",
-                    tone: MetricTone::Signal,
-                },
+        ArticleBlock::NotebookChecklist {
+            stamp: "",
+            lead: "We'll be covering Transformers from scratch. Here's what we're actually going to build and verify together:",
+            items: &[
+                "Turn plain phrases into padded token batches, and see why `<eos>` is a real target while `<pad>` is just filler.",
+                "Swap raw integer IDs for a trainable embedding table — and play with a live 2D space to watch similar words cluster.",
+                "Add sinusoidal position encodings so order-blind attention can tell 'red shoes' apart from 'shoes red'.",
+                "Write scaled dot-product attention and padding/causal masks by hand, then verify the exact numbers.",
+                "Stack multi-head attention, feed-forward layers, residuals, and LayerNorm into a 2-layer encoder–decoder and train it.",
+                "Run causal-leakage and padding-invariance checks, test incremental KV caching, and wire the encoder to bi-encoder & cross-encoder search.",
             ],
-            callouts: &[NotebookCallout {
-                style: CalloutStyle::GreenCheck,
-                title: "Mental Model · Architecture Alone Doesn't Understand Language",
-                body: "At step 0 every embedding and projection weight is random noise. Training on two copy examples drops loss from ~2.9 to < 0.01 and reaches 100% token accuracy — which proves the plumbing, masks, and gradients work, not generalization.",
-                link: Some((
-                    "Original Paper: Vaswani et al. (2017) ↗",
-                    "https://arxiv.org/html/1706.03762v7",
-                )),
-            }],
-            sticky_notes: &[],
+            footer_note: "Copy each Python cell in order. Training on two phrases drops loss from ~2.9 to < 0.01 — proving the plumbing, masks, and gradients work.",
+            link: Some((
+                "Reference paper: Vaswani et al. (2017), Attention Is All You Need",
+                "https://arxiv.org/html/1706.03762v7",
+            )),
         },
-        ArticleBlock::Heading("1. Tokenization, Padding, and Why `<eos>` Is Not `<pad>`"),
+        ArticleBlock::Heading("1. Setup, Tokenization, and Why `<eos>` Is Not `<pad>`"),
         ArticleBlock::Paragraph(
             "A Transformer never reads English characters directly; it looks up integer IDs from a fixed vocabulary (`<pad>=0`, `<bos>=1`, `<eos>=2`, `<unk>=3`, `<mask>=4`, `<sep>=5`, followed by content words `red=6`, `running=7`, `shoes=8`, `blue=9`, `boots=10`). Because batched matrix multiplication requires a rectangular tensor `[B, S]`, shorter sequences are right-padded with `0` (`<pad>`).",
         ),
         ArticleBlock::Paragraph(
             "That creates an easy beginner trap: confusing `<eos>` with `<pad>`. In our two-row batch (`[[6, 7, 8, 2], [9, 10, 2, 0]]`), `<eos>` (ID `2`) is a real token the model must learn to predict so generation knows when to stop. `<pad>` (ID `0`) is pure filler that only exists so row 1 fits into the same 4-column matrix as row 0. Every downstream stage — attention keys, cross-entropy loss, and mean pooling — has to ignore `<pad>` explicitly.",
         ),
+        ArticleBlock::TransformerArchDiagram(ArchFocus::Inputs),
         ArticleBlock::Code {
             lang: "python",
-            code: "words = [\"<pad>\", \"<bos>\", \"<eos>\", \"<unk>\", \"<mask>\", \"<sep>\",\n         \"red\", \"running\", \"shoes\", \"blue\", \"boots\"]\nvocab = {w: i for i, w in enumerate(words)}\nPAD, BOS, EOS, UNK, MASK, SEP = range(6)\n\ndef batch_ids(texts):\n    rows = [[vocab.get(w, UNK) for w in t.lower().split()] + [EOS] for t in texts]\n    width = max(map(len, rows))\n    return torch.tensor([r + [PAD] * (width - len(r)) for r in rows])\n\nsrc = batch_ids([\"red running shoes\", \"blue boots\"])\n# tensor([[ 6,  7,  8,  2],\n#         [ 9, 10,  2,  0]])",
+            code: "import math\nimport torch\nfrom torch import nn\nfrom torch.nn import functional as F\n\ntorch.manual_seed(7)\ntorch.set_num_threads(1)\ntorch.set_printoptions(precision=4, sci_mode=False)\nD, H, DFF = 16, 4, 32\n\nwords = [\"<pad>\", \"<bos>\", \"<eos>\", \"<unk>\", \"<mask>\", \"<sep>\",\n         \"red\", \"running\", \"shoes\", \"blue\", \"boots\"]\nvocab = {w: i for i, w in enumerate(words)}\nPAD, BOS, EOS, UNK, MASK, SEP = range(6)\nV = len(vocab)\n\ndef tokenize(text):\n    return [vocab.get(w, UNK) for w in text.lower().split()]\n\ndef batch_ids(texts):\n    rows = [tokenize(t) + [EOS] for t in texts]\n    width = max(map(len, rows))\n    return torch.tensor([r + [PAD] * (width - len(r)) for r in rows])\n\nsrc = batch_ids([\"red running shoes\", \"blue boots\"])\nsrc_valid = src != PAD\nassert src.shape == (2, 4)\nprint(\"src:\\n\", src)        # [[6, 7, 8, 2], [9, 10, 2, 0]]\nprint(\"green shoes ->\", tokenize(\"green shoes\"))  # [3, 8]",
         },
         ArticleBlock::Heading("2. Why Do We Need a Token Embedding Layer?"),
         ArticleBlock::Paragraph(
@@ -936,13 +932,23 @@ BlogPost {
             "One-hot vectors (`[0, 0, ..., 1, ..., 0]`) remove fake ordering, but every word sits on its own orthogonal axis — so `dot(shoes, boots) = 0` with zero shared features, and a realistic 50,000-word vocabulary would waste 50,000 floats per token. `nn.Embedding(V, D, padding_idx=PAD)` solves both problems at once: it is a learnable `[V, D]` lookup table where backpropagation moves related words into similar directions so downstream attention can generalize. Drag the training slider and click any token below to see the table, 2D vector space, and cosine similarities move together:",
         ),
         ArticleBlock::TokenEmbeddingLab,
+        ArticleBlock::TransformerArchDiagram(ArchFocus::Embeddings),
+        ArticleBlock::Code {
+            lang: "python",
+            code: "embedding = nn.Embedding(V, D, padding_idx=PAD)\nx_tokens = embedding(src)\nassert x_tokens.shape == (2, 4, D)\nassert torch.equal(x_tokens[1, 3], torch.zeros(D))  # <pad> row is pinned to 0\n\n# Checkpoint: before attention runs, two occurrences of `red` (6) get identical vectors.\npair = embedding(torch.tensor([6, 6]))\nassert torch.equal(pair[0], pair[1])\nprint(\"Embedding table:\", tuple(embedding.weight.shape), \"-> batch:\", tuple(x_tokens.shape))",
+        },
         ArticleBlock::Paragraph(
             "Notice two subtle details that catch almost everyone the first time. First, before attention runs, two occurrences of `red` look up the exact same row — context comes later. Second, pinning `padding_idx=PAD` keeps row `0` at all zeros in the embedding table, **but it does not make attention ignore padding**: the very next step adds sinusoidal position encodings, immediately turning padded hidden states nonzero.",
         ),
-        ArticleBlock::Heading("3. End-to-End Forward Pass: From IDs to Contextual Logits"),
+        ArticleBlock::Heading("3. Sinusoidal Position Encodings & Full Forward Pass"),
         ArticleBlock::Paragraph(
             "Because self-attention treats its input as an unordered set (`red running shoes` and `shoes running red` produce identical pairwise relationships without order), we scale embeddings by `sqrt(D)` and add fixed sinusoidal position encodings (`sin` on even dims, `cos` on odd dims). Low dimensions oscillate rapidly to separate neighboring positions; high dimensions change slowly to encode long-range offsets.",
         ),
+        ArticleBlock::TransformerArchDiagram(ArchFocus::Positional),
+        ArticleBlock::Code {
+            lang: "python",
+            code: "class PositionEncoding(nn.Module):\n    def __init__(self, d=D, max_len=64):\n        super().__init__()\n        assert d % 2 == 0\n        positions = torch.arange(max_len).float().unsqueeze(1)\n        freqs = torch.exp(torch.arange(0, d, 2).float() * (-math.log(10000.0) / d))\n        pe = torch.zeros(max_len, d)\n        pe[:, 0::2] = torch.sin(positions * freqs)\n        pe[:, 1::2] = torch.cos(positions * freqs)\n        self.register_buffer(\"pe\", pe)\n\n    def forward(self, x, offset=0):\n        return x + self.pe[offset : offset + x.size(1)].unsqueeze(0)\n\nposition = PositionEncoding(D)\nx = position(x_tokens * math.sqrt(D))\nassert x.shape == x_tokens.shape\nprint(\"PE(4)[1:3]:\\n\", PositionEncoding(4).pe[1:3])",
+        },
         ArticleBlock::Paragraph(
             "From there, every Transformer layer alternates two complementary jobs: **Multi-Head Attention** mixes information *across tokens* (each head computing `softmax(Q · Kᵀ / √Dh + M) · V` in its own subspace), and the **Position-Wise Feed-Forward Network** (`D → D_ff → ReLU → D`) mixes *features within each token* independently. Residual highways (`x + sublayer(x)`) and LayerNorm stabilize gradients as blocks stack up to the final vocabulary projection `lm_head`:",
         ),
@@ -951,9 +957,27 @@ BlogPost {
         ArticleBlock::Paragraph(
             "Attention math is small enough to verify by hand. On the three-token toy matrix `[[1, 0], [0, 1], [1, 1]]` with identity projections, the third token (`shoes`) assigns softmax weights `[0.2483, 0.2483, 0.5035]` and outputs `[0.7517, 0.7517]`. Apply a lower-triangular causal mask and the second token (`running`) drops its weight on `shoes` to `0.0000`, shifting its output to `[0.3302, 0.6698]`. Scaling by `√Dh` prevents dot products from growing so large that softmax saturates into near-zero gradients.",
         ),
+        ArticleBlock::TransformerArchDiagram(ArchFocus::Attention),
+        ArticleBlock::Code {
+            lang: "python",
+            code: "def attention(q, k, v, allowed=None):\n    scores = q @ k.transpose(-2, -1) / math.sqrt(q.size(-1))\n    if allowed is not None:\n        if not allowed.any(dim=-1).all():\n            raise ValueError(\"Every query needs at least one visible key\")\n        scores = scores.masked_fill(~allowed, float(\"-inf\"))\n    weights = torch.softmax(scores, dim=-1)\n    return weights @ v, weights\n\ndef key_mask(ids):\n    return (ids != PAD)[:, None, None, :]                       # [B, 1, 1, S]\n\ndef causal_mask(length):\n    return torch.ones(length, length, dtype=torch.bool).tril()[None, None]\n\n# Verify hand-calculated 3-token attention & causal mask\ntoy = torch.tensor([[1., 0.], [0., 1.], [1., 1.]])\ntoy_out, toy_w = attention(toy, toy, toy)\nassert torch.allclose(toy_out[2], torch.tensor([0.7517, 0.7517]), atol=1e-4)\ncausal_out, causal_w = attention(toy, toy, toy, torch.ones(3, 3, dtype=torch.bool).tril())\nassert causal_w[1, 2] == 0 and torch.allclose(causal_out[1], torch.tensor([0.3302, 0.6698]), atol=1e-4)",
+        },
         ArticleBlock::Paragraph(
             "Where bugs hide is in **mask polarity and silent leakage**. Even within PyTorch, `F.scaled_dot_product_attention` treats `True` as *allowed*, while `nn.MultiheadAttention` treats `True` as *blocked*. And during teacher-forced training (feeding `<bos> red running shoes` to predict `red running shoes <eos>`), forgetting the causal mask still gives valid tensor shapes — in fact, loss drops suspiciously fast because position `t` can literally peek at its answer sitting one slot ahead.",
         ),
+        ArticleBlock::Heading("5. Multi-Head Attention, Blocks, Training & Silent-Bug Checks"),
+        ArticleBlock::Paragraph(
+            "Now assemble the complete 2-layer encoder–decoder (`MultiHeadAttention`, `make_ffn`, Post-LN `EncoderBlock` and `DecoderBlock`, and `TinyTransformer`), train it for 250 Adam steps with gradient clipping (`max_norm=1.0`), decode greedily until `<eos>`, and run the two behavioral checks that catch silent bugs:",
+        ),
+        ArticleBlock::TransformerArchDiagram(ArchFocus::StacksAndHead),
+        ArticleBlock::Code {
+            lang: "python",
+            code: "class MultiHeadAttention(nn.Module):\n    def __init__(self, d=D, heads=H):\n        super().__init__()\n        assert d % heads == 0\n        self.heads, self.dh = heads, d // heads\n        self.q, self.k, self.v, self.out = [nn.Linear(d, d, bias=False) for _ in range(4)]\n\n    def split(self, x):\n        b, n, _ = x.shape\n        return x.reshape(b, n, self.heads, self.dh).transpose(1, 2)\n\n    def forward(self, query, context, allowed=None):\n        z, w = attention(self.split(self.q(query)), self.split(self.k(context)),\n                         self.split(self.v(context)), allowed)\n        b, _, t, _ = z.shape\n        return self.out(z.transpose(1, 2).contiguous().reshape(b, t, -1)), w\n\ndef make_ffn(d=D, hidden=DFF):\n    return nn.Sequential(nn.Linear(d, hidden), nn.ReLU(), nn.Linear(hidden, d))\n\nclass EncoderBlock(nn.Module):\n    def __init__(self, p=0.1):\n        super().__init__()\n        self.attn, self.ff = MultiHeadAttention(), make_ffn()\n        self.n1, self.n2, self.drop = nn.LayerNorm(D), nn.LayerNorm(D), nn.Dropout(p)\n\n    def forward(self, x, allowed):\n        u, _ = self.attn(x, x, allowed)\n        x = self.n1(x + self.drop(u))\n        return self.n2(x + self.drop(self.ff(x)))\n\nclass DecoderBlock(nn.Module):\n    def __init__(self, p=0.1):\n        super().__init__()\n        self.self_attn, self.cross_attn, self.ff = MultiHeadAttention(), MultiHeadAttention(), make_ffn()\n        self.n1, self.n2, self.n3 = [nn.LayerNorm(D) for _ in range(3)]\n        self.drop = nn.Dropout(p)\n\n    def forward(self, x, memory, tgt_allowed, src_allowed):\n        u, _ = self.self_attn(x, x, tgt_allowed)\n        x = self.n1(x + self.drop(u))\n        u, _ = self.cross_attn(x, memory, src_allowed)\n        x = self.n2(x + self.drop(u))\n        return self.n3(x + self.drop(self.ff(x)))\n\nclass TinyTransformer(nn.Module):\n    def __init__(self, layers=2, p=0.1):\n        super().__init__()\n        self.embedding = nn.Embedding(V, D, padding_idx=PAD)\n        self.position, self.input_drop = PositionEncoding(D), nn.Dropout(p)\n        self.encoders = nn.ModuleList([EncoderBlock(p) for _ in range(layers)])\n        self.decoders = nn.ModuleList([DecoderBlock(p) for _ in range(layers)])\n        self.lm_head = nn.Linear(D, V)\n\n    def embed(self, ids):\n        return self.input_drop(self.position(self.embedding(ids) * math.sqrt(D)))\n\n    def encode(self, source):\n        x = self.embed(source)\n        for layer in self.encoders:\n            x = layer(x, key_mask(source))\n        return x\n\n    def decode(self, target_in, memory, source):\n        x = self.embed(target_in)\n        allowed = key_mask(target_in) & causal_mask(target_in.size(1))\n        for layer in self.decoders:\n            x = layer(x, memory, allowed, key_mask(source))\n        return self.lm_head(x)\n\n    def forward(self, source, target_in):\n        return self.decode(target_in, self.encode(source), source)",
+        },
+        ArticleBlock::Code {
+            lang: "python",
+            code: "# Teacher forcing + 250-step Adam copy training\ntarget = src.clone()\ntarget_in = torch.cat([torch.full((src.size(0), 1), BOS), target[:, :-1]], dim=1)\nmodel = TinyTransformer()\ncriterion = nn.CrossEntropyLoss(ignore_index=PAD)\noptimizer = torch.optim.Adam(model.parameters(), lr=0.003)\n\nmodel.train()\nfor step in range(250):\n    optimizer.zero_grad(set_to_none=True)\n    loss = criterion(model(src, target_in).reshape(-1, V), target.reshape(-1))\n    loss.backward()\n    torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)\n    optimizer.step()\nprint(\"Final training loss:\", round(loss.item(), 4))  # ~0.0065\n\n# Greedy generation & silent-bug checks\n@torch.no_grad()\ndef generate_one(model, source, max_new_tokens=10):\n    model.eval()\n    memory, gen = model.encode(source), torch.tensor([[BOS]])\n    for _ in range(max_new_tokens):\n        logits = model.decode(gen, memory, source)[:, -1, :]\n        logits[:, [PAD, BOS, UNK, MASK, SEP]] = float(\"-inf\")\n        nxt = logits.argmax(dim=-1, keepdim=True)\n        gen = torch.cat([gen, nxt], dim=1)\n        if nxt.item() == EOS:\n            break\n    return [words[i] for i in gen[0].tolist()]\n\nprint(\"Row 0:\", generate_one(model, src[0:1]))  # ['<bos>', 'red', 'running', 'shoes', '<eos>']\nprint(\"Row 1:\", generate_one(model, src[1:2]))  # ['<bos>', 'blue', 'boots', '<eos>']\n\n# 1) Causal leakage check  2) Padding invariance check\nwith torch.no_grad():\n    base = model(src, target_in)\n    pert = target_in.clone(); pert[:, -1] = vocab[\"boots\"]\n    assert torch.allclose(base[:, :-1], model(src, pert)[:, :-1], atol=1e-5)\n    ext = torch.cat([src, torch.full((2, 2), PAD)], dim=1)\n    assert torch.allclose(model.encode(src)[src_valid], model.encode(ext)[:, :4][src_valid], atol=1e-5)",
+        },
         ArticleBlock::Bullets(&[
             (
                 "Causal Leakage Check",
@@ -972,24 +996,32 @@ BlogPost {
                 "Attention softmax normalizes over key positions (S); output softmax normalizes over the vocabulary (V) — and CrossEntropyLoss expects raw logits, not probabilities.",
             ),
         ]),
-        ArticleBlock::Heading("5. Rebuilding It in Rust (Candle): Real Autograd Gotchas"),
-        ArticleBlock::Paragraph(
-            "Porting the exact same 18-section worksheet to Rust with `candle-core` and `candle-nn` (`0.11.1`) was the most educational part of the exercise — because Rust strips away PyTorch's implicit conveniences and forces you to see every assumption. Unlike PyTorch, `candle_nn::embedding` has no `padding_idx`, `loss::cross_entropy` has no `ignore_index` or `label_smoothing`, and `loss.backward()?` returns a fresh `GradStore` each step instead of accumulating in `.grad`.",
-        ),
-        ArticleBlock::Paragraph(
-            "More importantly, asserting `grads.get(model.encoders[0].attn.q.weight()).is_some()` on step 0 immediately caught two silent `candle-nn 0.11.1` training traps: both `ops::softmax_last_dim` and `LayerNorm::forward` (on contiguous biased tensors) dispatch to `apply_op*_no_bwd` kernels — meaning forward passes look completely normal while gradients silently stop flowing! Switching to `ops::softmax(scores, D::Minus1)` and `ops::layer_norm_slow` restored full backpropagation across all 11,115 parameters.",
-        ),
-        ArticleBlock::Code {
-            lang: "rust",
-            code: "// Candle 0.11.1 autograd-safe attention & LayerNorm:\nlet weights = candle_nn::ops::softmax(&scores, D::Minus1)?; // NOT softmax_last_dim (no_bwd!)\nlet out = weights.broadcast_matmul(v)?;\n\npub fn layer_norm_diff(ln: &LayerNorm, x: &Tensor) -> Result<Tensor> {\n    // LayerNorm::forward dispatches contiguous inputs to apply_op3_no_bwd.\n    // layer_norm_slow keeps the full backward graph intact.\n    let bias = ln.bias().expect(\"LayerNorm configured with bias\");\n    candle_nn::ops::layer_norm_slow(x, ln.weight(), bias, ln.eps() as f32)\n}",
-        },
         ArticleBlock::Heading("6. KV Caching & Connecting the Components to Search"),
         ArticleBlock::Paragraph(
-            "Training scores all target positions in parallel, but autoregressive generation runs one token at a time (`<bos>` → `red` → `running` → `shoes` → `<eos>`). Because previous tokens never change their projected keys or values in causal attention, a **KV cache** appends `(k_t, v_t)` once per step instead of re-projecting the whole prefix — cutting projection work while explicit attention weight storage still scales quadratically as `O(B · H · n²)`.",
+            "Training scores all target positions in parallel, but autoregressive generation runs one token at a time. Because previous tokens never change their projected keys or values in causal attention, a **KV cache** appends `(k_t, v_t)` once per step instead of re-projecting the whole prefix — while explicit attention weight storage still scales quadratically as `O(B · H · n²)`. And those exact same encoder blocks power both halves of modern neural search: a **bi-encoder** (offline pooled document vectors) and a **cross-encoder** (`<bos> query <sep> doc <eos>` joint scoring):",
         ),
-        ArticleBlock::Paragraph(
-            "Finally, those exact same encoder blocks power both halves of modern neural search. A **bi-encoder** encodes queries and documents independently, mean-pools over content tokens (excluding `<pad>` and special tokens), and L2-normalizes so document vectors can be precomputed offline for ANN retrieval. A **cross-encoder** concatenates `<bos> query <sep> document <eos>` so every query token attends directly to every document token, trading offline precomputation for fine-grained reranking accuracy.",
-        ),
+        ArticleBlock::TransformerArchDiagram(ArchFocus::CacheAndSearch),
+        ArticleBlock::Code {
+            lang: "python",
+            code: "# Incremental KV cache equivalence check\nstream = torch.randn(1, 5, D)\ncq, ck, cv = [nn.Linear(D, D, bias=False) for _ in range(3)]\nwith torch.no_grad():\n    full, _ = attention(cq(stream), ck(stream), cv(stream), torch.ones(5, 5, dtype=torch.bool).tril())\n    ks, vs, outs = [], [], []\n    for t in range(stream.size(1)):\n        cur = stream[:, t : t + 1]\n        ks.append(ck(cur)); vs.append(cv(cur))\n        z, _ = attention(cq(cur), torch.cat(ks, dim=1), torch.cat(vs, dim=1))\n        outs.append(z)\n    assert torch.allclose(torch.cat(outs, dim=1), full, atol=1e-6)\n\n# Search data flow (bi-encoder pooling + cross-encoder joint score)\ndef mean_pool(states, ids):\n    keep = (ids >= 6).unsqueeze(-1)  # exclude <pad> and special tokens\n    return (states * keep).sum(1) / keep.sum(1)\n\nwith torch.no_grad():\n    q_ids, d_ids = batch_ids([\"red shoes\"]), batch_ids([\"red running shoes\", \"blue boots\"])\n    q_vec = F.normalize(mean_pool(model.encode(q_ids), q_ids), dim=-1)\n    d_vecs = F.normalize(mean_pool(model.encode(d_ids), d_ids), dim=-1)\n    print(\"Bi-encoder similarities (illustrative):\", q_vec @ d_vecs.T)\n\n    pair = torch.tensor([[BOS] + tokenize(\"red shoes\") + [SEP] + tokenize(\"red running shoes\") + [EOS]])\n    print(\"Cross-encoder score (untrained):\", nn.Linear(D, 1)(model.encode(pair)[:, 0]).item())",
+        },
+    ],
+    references: &[
+        ArticleReference {
+            label: "Vaswani et al. (2017)",
+            detail: "Attention Is All You Need — NeurIPS 2017 (arXiv:1706.03762)",
+            url: "https://arxiv.org/abs/1706.03762",
+        },
+        ArticleReference {
+            label: "Harvard NLP — Alexander Rush et al.",
+            detail: "The Annotated Transformer — line-by-line PyTorch architecture walkthrough",
+            url: "https://nlp.seas.harvard.edu/annotated-transformer/",
+        },
+        ArticleReference {
+            label: "Jay Alammar",
+            detail: "The Illustrated Transformer — visual guide to self-attention and Q/K/V",
+            url: "https://jalammar.github.io/illustrated-transformer/",
+        },
     ],
 },
 BlogPost {
@@ -1118,6 +1150,7 @@ BlogPost {
             ),
         ]),
     ],
+    references: &[],
 },
 BlogPost {
     slug: "rust-never-type-stabilized",
@@ -1243,6 +1276,7 @@ BlogPost {
             ),
         ]),
     ],
+    references: &[],
 },
 BlogPost {
     slug: "fastapi-to-rust-semantic-search",
@@ -1521,6 +1555,7 @@ BlogPost {
             ],
         },
     ],
+    references: &[],
 },
 BlogPost {
     slug: "gpu-reranker-async-writeback-caching",
@@ -1674,6 +1709,7 @@ BlogPost {
             "Moving verbose payload logs behind debug guards — while keeping lightweight structured counters for hit ratio, hash-staleness rate, miss batch size, dropped writes, and fallback count — immediately stripped away that hidden serialization drag. Finally, separating runtime feature gates for cache reads and cache writes made rollout boring in the best way: we turned on writes first in dark mode to observe memory growth and simulated hit ratio, confirmed Redis headroom under peak traffic, and then ramped cache reads gradually with zero risk to live search relevance.",
         ),
     ],
+    references: &[],
 },
 BlogPost {
     slug: "low-latency-ltr-onnx-runtime",
@@ -1827,6 +1863,7 @@ BlogPost {
             "Checking aggregate offline NDCG alone rarely catches those single-query surprises because small regressions cancel out across averages. Before routing live traffic onto ONNX, we replayed representative query cohorts through both the legacy Python ranker and the Rust/ONNX path, asserting tight score tolerances and exact top-K rank-order agreement — deliberately including missing-feature and tied-score edge cases. Once parity held cleanly, loading control and treatment branches side by side inside the same binary let us roll out smoothly with zero extra service hops and immediate latency and CPU relief.",
         ),
     ],
+    references: &[],
 }];
 
 pub const ROLES: &[Role] = &[
