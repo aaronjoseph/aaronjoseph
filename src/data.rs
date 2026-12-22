@@ -126,7 +126,6 @@ pub enum ArticleBlock {
         lang: &'static str,
         code: &'static str,
     },
-    ArchitectureFlow(&'static str),
     HexagonalSketch,
     WorkspaceLayoutSketch,
     AsyncCacheSketch,

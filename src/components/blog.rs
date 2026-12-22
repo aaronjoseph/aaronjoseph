@@ -3493,12 +3493,6 @@ fn ArticleReader(
                             ArticleBlock::Code { lang, code } => rsx! {
                                 CodeWindow { key: "cw-{idx}", lang: *lang, code: *code }
                             },
-                            ArticleBlock::ArchitectureFlow(flow) => rsx! {
-                                div { key: "f-{idx}", class: "article-flow-wrap",
-                                    div { class: "drawer-block-label", "Architecture Flow" }
-                                    div { class: "drawer-flow", "{flow}" }
-                                }
-                            },
                             ArticleBlock::HexagonalSketch => rsx! {
                                 div { key: "s-{idx}", class: "article-nb-wrap",
                                     HexagonalNotebookSketch {}

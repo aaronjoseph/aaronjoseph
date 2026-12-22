@@ -35,13 +35,13 @@ jobs:
             ~/.cargo/registry/cache/
             ~/.cargo/git/db/
             target/
-          key: ${{ runner.os }}-cargo-dx-${{ hashFiles('**/Cargo.toml', '**/Cargo.lock') }}
+          key: ${{ runner.os }}-cargo-dx-0.7.10-${{ hashFiles('**/Cargo.toml', '**/Cargo.lock') }}
 
       - name: Install Dioxus CLI (dx)
         run: |
-          if ! command -v dx >/dev/null 2>&1; then
+          if ! command -v dx >/dev/null 2>&1 || [[ "$(dx --version)" != *"0.7.10"* ]]; then
             curl -L --proto '=https' --tlsv1.2 -sSf https://raw.githubusercontent.com/cargo-bins/cargo-binstall/main/install-from-binstall-release.sh | bash
-            cargo binstall dioxus-cli --no-confirm
+            cargo binstall dioxus-cli@0.7.10 --no-confirm --force
           fi
           dx --version
 
